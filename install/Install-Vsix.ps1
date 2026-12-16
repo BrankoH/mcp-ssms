@@ -31,9 +31,11 @@ else {
   if (-not (Test-Path $Vsix)) { throw "Cannot find $Vsix. Build it with vsix\build.ps1 or pass it with -Vsix." }
   $args = @('/quiet', "/logFile:$log", (Resolve-Path $Vsix).Path)
 }
-"VSIXInstaller: $($inst.FullName)"
+# The installer's own log is noisy (e.g. harmless compatibility-list download errors); it is kept in $log and shown only on failure.
 $p = Start-Process -FilePath $inst.FullName -ArgumentList $args -Wait -PassThru -WindowStyle Hidden
-"Exit code: $($p.ExitCode)"
-if (Test-Path $log) { Get-Content $log -Tail 15 }
-if ($p.ExitCode -ne 0) { throw "Installation failed (code $($p.ExitCode)); see $log" }
-if (-not $Uninstall) { 'OK. Start SSMS; the extension connects to the broker within a few seconds.' } else { 'Removed.' }
+if ($p.ExitCode -ne 0) {
+  if (Test-Path $log) { Get-Content $log -Tail 30 }
+  throw "Installation failed (code $($p.ExitCode)); full log: $log"
+}
+if (-not $Uninstall) { 'SSMS extension installed. Start SSMS; it connects to the broker within a few seconds.' } else { 'SSMS extension removed.' }
+"(installer log: $log)"
