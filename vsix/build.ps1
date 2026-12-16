@@ -1,6 +1,6 @@
 ﻿<#
-.SYNOPSIS  Zgradi SsmsMcp.vsix (stalni odjemalec) brez NuGet; reference neposredno iz SSMS 22.
-.NOTES     *16.12.26 | Zagon na racunalniku s SSMS 22 in VS Build Tools: .\build.ps1
+.SYNOPSIS  Builds SsmsMcp.vsix (persistent client) without NuGet; references taken directly from SSMS 22.
+.NOTES     *16.12.26 | Run on a machine with SSMS 22 and VS Build Tools: .\build.ps1
 #>
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -14,13 +14,13 @@ $names = 'Microsoft.VisualStudio.CoreUtility','Microsoft.VisualStudio.Text.Data'
          'Microsoft.VisualStudio.Shell.Interop','Microsoft.VisualStudio.Shell.Interop.8.0','Microsoft.VisualStudio.OLE.Interop','Microsoft.VisualStudio.Utilities'
 foreach ($n in $names) {
   $f = Get-ChildItem $ide -Recurse -Filter "$n.dll" -ErrorAction SilentlyContinue | Sort-Object @{Expression={ try { [Reflection.AssemblyName]::GetAssemblyName($_.FullName).Version } catch { [version]'0.0.0.0' } };Descending=$true}, @{Expression={ $_.FullName -notmatch 'CommonExtensions\\Microsoft\\Editor' }} | Select-Object -First 1
-  if (-not $f) { Write-Warning "Manjka $n.dll (preskocen)"; continue }; $refs += "/r:`"$($f.FullName)`""
+  if (-not $f) { Write-Warning "Missing $n.dll (skipped)"; continue }; $refs += "/r:`"$($f.FullName)`""
 }
 $refs += "/r:`"$fx\Facades\netstandard.dll`""; $refs += "/r:`"$fx\Facades\System.Runtime.dll`""
 foreach ($n in 'System','System.Core','System.Data','System.ComponentModel.Composition','System.Windows.Forms','System.Drawing','System.Web.Extensions','Microsoft.CSharp','Microsoft.VisualBasic','PresentationFramework','PresentationCore','WindowsBase','System.Xaml') { $refs += "/r:`"$fx\$n.dll`"" }
 $src = Get-ChildItem (Join-Path $here 'src') -Filter *.cs | ForEach-Object { $_.FullName }
 & $csc /nologo /target:library /langversion:latest /optimize+ /out:"$out\SsmsMcp.dll" $refs $src
-if ($LASTEXITCODE -ne 0) { throw "csc napaka ($LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "csc error ($LASTEXITCODE)" }
 $stage = Join-Path $out 'stage'; New-Item -ItemType Directory $stage | Out-Null
 Copy-Item "$out\SsmsMcp.dll", (Join-Path $here 'extension.vsixmanifest'), (Join-Path $here 'SsmsMcp.pkgdef') $stage
 $ct = '<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="vsixmanifest" ContentType="text/xml" /><Default Extension="pkgdef" ContentType="text/plain" /><Default Extension="dll" ContentType="application/octet-stream" /></Types>'

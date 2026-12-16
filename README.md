@@ -1,7 +1,5 @@
 ﻿# MCP SSMS
 
-English | [Slovenščina](README.sl.md)
-
 An MCP server for **Microsoft SQL Server Management Studio 22**. An AI agent (Claude Code, Claude Desktop or any MCP client) can, over the local network, open and name tabs, read and write code, run queries, read results **straight from the grid**, capture execution plans and client statistics, and switch the database, while you keep working in the same SSMS. Several SSMS windows can be open at once.
 
 > Status: working, tested on SSMS 22.3 (Windows 10/11). Older SSMS versions are not supported.
@@ -54,7 +52,7 @@ Do not open the `.vsix` by double-click: Visual Studio Launcher handles it and s
 
 ## Connecting an AI agent
 
-Tray icon → **Kopiraj podatke za povezavo** (copy connection details: URL, IP:port, token, or everything for the agent). Example for Claude Code:
+Tray icon → **Copy connection details** (URL, IP:port, token, or everything for the agent). Example for Claude Code:
 
 ```bash
 claude mcp add --transport http ssms http://<ssms-machine-ip>:8765/mcp --header "Authorization: Bearer <token>"
@@ -66,7 +64,7 @@ Generic configuration (JSON):
 {"mcpServers": {"ssms": {"type": "http", "url": "http://<ip>:8765/mcp", "headers": {"Authorization": "Bearer <token>"}}}}
 ```
 
-Without the tray icon: `python -m mcp_ssms_broker --info [--show-token]`. Rotate the token from the tray menu or with `--rotate-token` (the old one stops working immediately).
+Without the tray icon: `python -m mcp_ssms_broker --info [--show-token]`. Rotate the token from the tray menu (**Rotate token**) or with `--rotate-token` (the old one stops working immediately).
 
 ## Security model
 
@@ -104,7 +102,7 @@ The `get_settings` tool returns the current values.
 
 ## Updating
 
-Set `"update": {"repo": "owner/repo"}`. The `check_update` tool and the tray item **Preveri posodobitve** (check for updates) only notify you about a new release. You run the update yourself with `install\Update-McpSsms.ps1`: it downloads the package from Releases, verifies the SHA256 from `SHA256SUMS.txt`, upgrades the broker (config and token are kept) and, if SSMS is not running, the extension. The broker never installs updates by itself.
+Set `"update": {"repo": "owner/repo"}`. The `check_update` tool and the tray item **Check for updates** only notify you about a new release. You run the update yourself with `install\Update-McpSsms.ps1`: it downloads the package from Releases, verifies the SHA256 from `SHA256SUMS.txt`, upgrades the broker (config and token are kept) and, if SSMS is not running, the extension. The broker never installs updates by itself.
 
 ## Development
 

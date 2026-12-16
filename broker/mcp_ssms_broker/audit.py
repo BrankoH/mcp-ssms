@@ -1,4 +1,4 @@
-"""Revizijski dnevnik ukazov: vsak MCP klic (orodje, odjemalec, parametri, izid) v logs/commands.jsonl."""
+"""Command audit log: every MCP call (tool, client, parameters, outcome) in logs/commands.jsonl."""
 from __future__ import annotations
 
 import hashlib

@@ -1,4 +1,4 @@
-﻿// Izvedba metod protokola (broker -> VSIX). Kliče se z delovne niti; dostop do SSMS prek Ui.Run. Protokol: broker/docs/protocol.md
+﻿// Implementation of protocol methods (broker -> VSIX). Called from a worker thread; SSMS is accessed via Ui.Run. Protocol: broker/docs/protocol.md
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -28,14 +28,14 @@ namespace McpSsms
                 case "set_code":
                 case "append_code":
                     {
-                        var code = Str(p, "code"); if (code == null) throw new ArgumentException("Manjka 'code'.");
+                        var code = Str(p, "code"); if (code == null) throw new ArgumentException("Missing 'code'.");
                         return Ui.Run(() => { var t = One(p); var len = Ssms.SetCode(t, code, method == "append_code"); return Ok("ok", true, "length", len); });
                     }
                 case "rename_tab":
                     { var name = Str(p, "name") ?? ""; return Ui.Run(() => { Ssms.Rename(One(p), name); return Ok("ok", true); }); }
                 case "set_database":
                     {
-                        var db = Str(p, "database"); if (string.IsNullOrWhiteSpace(db)) throw new ArgumentException("Manjka 'database'.");
+                        var db = Str(p, "database"); if (string.IsNullOrWhiteSpace(db)) throw new ArgumentException("Missing 'database'.");
                         return Ui.Run(() => { var t = One(p); Ssms.SetDatabase(t, db); return Ok("ok", true, "database", Ssms.Database(t)); });
                     }
                 case "new_tab": return NewTab(p);
@@ -56,7 +56,7 @@ namespace McpSsms
                 case "confirm": return Confirm.Ask(Str(p, "title") ?? "MCP SSMS", Str(p, "message") ?? "", Int(p, "timeoutSeconds", 60));
                 case "set_window_title": return WindowTitle.Set(Str(p, "title") ?? "");
                 case "prompt_window_title": return WindowTitle.Prompt();
-                default: throw new NotSupportedException("Neznana metoda: " + method);
+                default: throw new NotSupportedException("Unknown method: " + method);
             }
         }
 
@@ -70,12 +70,12 @@ namespace McpSsms
             while (sw.ElapsedMilliseconds < timeout)
             {
                 Thread.Sleep(400);
-                var md = Modal.Describe(); if (md != null && sw.ElapsedMilliseconds > 3000) throw new InvalidOperationException("Čaka modalno okno v SSMS: " + md);
+                var md = Modal.Describe(); if (md != null && sw.ElapsedMilliseconds > 3000) throw new InvalidOperationException("Waiting on a modal window in SSMS: " + md);
                 var plans = Ui.Run(() => Extras.PlanXmls(Ssms.Resolve(Ssms.Tabs(), id)));
                 var err = Ui.Run(() => Ssms.Executing(Ssms.Resolve(Ssms.Tabs(), id)));
                 if (plans.Count > 0 && !err && (plans.Count != before || sw.ElapsedMilliseconds > 1500)) return Ok("tab", id, "plans", plans);
             }
-            throw new TimeoutException("Ocenjen načrt se ni pojavil v " + (timeout / 1000) + " s.");
+            throw new TimeoutException("Estimated plan did not appear within " + (timeout / 1000) + " s.");
         }
 
         static object CloseTab(Dictionary<string, object> p)
@@ -88,10 +88,10 @@ namespace McpSsms
                 Thread.Sleep(250);
                 var still = Ui.Run(() => Ssms.Tabs().Any(x => x.Id == id));
                 if (!still) return Ok("closed", true);
-                if (Extras.CloseError != null) throw new InvalidOperationException("Zapiranje ni uspelo: " + Extras.CloseError);
-                if (sw.ElapsedMilliseconds > 1500) { var md = Modal.Describe(); if (md != null) throw new InvalidOperationException("Tab se ni zaprl, v SSMS je odprto modalno okno: " + md); }
+                if (Extras.CloseError != null) throw new InvalidOperationException("Close failed: " + Extras.CloseError);
+                if (sw.ElapsedMilliseconds > 1500) { var md = Modal.Describe(); if (md != null) throw new InvalidOperationException("Tab did not close; a modal window is open in SSMS: " + md); }
             }
-            throw new TimeoutException("Tab se ni zaprl v 6 s.");
+            throw new TimeoutException("Tab did not close within 6 s.");
         }
 
         static object Info()
@@ -121,20 +121,20 @@ namespace McpSsms
             {
                 Thread.Sleep(200);
                 added = Ui.Run(() => Ssms.Tabs().Select(t => t.Moniker).Except(before).FirstOrDefault());
-                if (added == null && openErr != null) throw new InvalidOperationException("Tab se ni odprl: " + openErr);
-                if (added == null && sw.ElapsedMilliseconds > 2500) { var md = Modal.Describe(); if (md != null) throw new InvalidOperationException("Tab se ni odprl, v SSMS je odprto modalno okno: " + md); }
+                if (added == null && openErr != null) throw new InvalidOperationException("Tab did not open: " + openErr);
+                if (added == null && sw.ElapsedMilliseconds > 2500) { var md = Modal.Describe(); if (md != null) throw new InvalidOperationException("Tab did not open; a modal window is open in SSMS: " + md); }
             }
-            if (added == null) throw new TimeoutException("Nov tab se ni odprl v " + (limit / 1000) + " s (morda SSMS čaka na pogovor za povezavo; aktivni tab naj bo povezan).");
+            if (added == null) throw new TimeoutException("New tab did not open within " + (limit / 1000) + " s (SSMS may be waiting on a connection dialog; the active tab should be connected).");
             Thread.Sleep(300);
             if (reg != null)
-            {   // povezava na registriran strežnik poteka asinhrono: počakaj, da je tab povezan
+            {   // connecting to a registered server is asynchronous: wait until the tab is connected
                 bool conn = false; Stopwatch modalSince = null;
                 while (sw.ElapsedMilliseconds < limit && !conn)
                 {
                     conn = Ui.Run(() => { var x = Ssms.Tabs().FirstOrDefault(y => y.Moniker == added); return x != null && Ssms.Connected(x); });
-                    if (!conn) { var md = Modal.Describe(); if (md == null) modalSince = null; else if (modalSince == null) modalSince = Stopwatch.StartNew(); if (md != null && modalSince.ElapsedMilliseconds > 4000) throw new InvalidOperationException("Tab je odprt (" + added + "), a povezava čaka na modalno okno v SSMS: " + md); Thread.Sleep(300); }
+                    if (!conn) { var md = Modal.Describe(); if (md == null) modalSince = null; else if (modalSince == null) modalSince = Stopwatch.StartNew(); if (md != null && modalSince.ElapsedMilliseconds > 4000) throw new InvalidOperationException("Tab is open (" + added + "), but the connection is waiting on a modal window in SSMS: " + md); Thread.Sleep(300); }
                 }
-                if (!conn) throw new TimeoutException("Tab je odprt, a povezava na '" + reg.Path + "' se ni vzpostavila v " + (limit / 1000) + " s (preveri geslo/strežnik; tab '" + added + "' je ostal odprt).");
+                if (!conn) throw new TimeoutException("Tab is open, but the connection to '" + reg.Path + "' was not established within " + (limit / 1000) + " s (check password/server; tab '" + added + "' was left open).");
             }
             return Ui.Run(() =>
             {
@@ -144,7 +144,7 @@ namespace McpSsms
                 if (!string.IsNullOrEmpty(db) && reg == null)
                 {
                     try { Ssms.SetDatabase(t, db); }
-                    catch (Exception e) { throw new InvalidOperationException("Tab je odprt (" + t.Id + "), a baze ni bilo mogoče nastaviti: " + e.GetBaseException().Message); }
+                    catch (Exception e) { throw new InvalidOperationException("Tab is open (" + t.Id + "), but the database could not be set: " + e.GetBaseException().Message); }
                 }
                 var pt = prev == null ? null : tabs.FirstOrDefault(x => x.Moniker == prev);
                 if (pt != null) { try { Ssms.Activate(pt); } catch { } }

@@ -1,5 +1,5 @@
-"""Testi brokerja: sqlguard, konfiguracija, integracija (pipe + MCP prek HTTP + revizija).
-Zagon:  .venv\\Scripts\\python.exe -m unittest discover -s tests -v
+"""Broker tests: sqlguard, configuration, integration (pipe + MCP over HTTP + audit).
+Run:  .venv\\Scripts\\python.exe -m unittest discover -s tests -v
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ class GuardTests(unittest.TestCase):
 
     def bad(self, s):
         r = check_readonly(s, ALLOW)
-        self.assertFalse(r.ok, f"{s!r} bi moral biti zavrnjen")
+        self.assertFalse(r.ok, f"{s!r} should have been rejected")
 
     def test_allowed(self):
         for s in ["SELECT 1", "select * from dbo.t where a = 'delete from x'", "WITH c AS (SELECT 1 a) SELECT * FROM c",
@@ -70,7 +70,7 @@ class DestructiveTests(unittest.TestCase):
             if q.endswith("OR 1=1\nDELETE FROM u"):
                 self.assertFalse(r.ok, q)  # drugi DELETE nima WHERE
             else:
-                self.assertFalse(r.ok, f"{q!r} bi moral biti zavrnjen")
+                self.assertFalse(r.ok, f"{q!r} should have been rejected")
 
     def test_allowed(self):
         for q in ["SELECT 1", "INSERT INTO t VALUES (1)", "UPDATE t SET a=1 WHERE id=5", "DELETE FROM t WHERE id=5", "DELETE TOP (10) FROM t WHERE x < 3",
@@ -142,32 +142,32 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_safeguards(self):
         a = await fake_ssms.connect(self.pipe_path, 1111, label="")
-        # 1) destruktivni ukazi so zavrnjeni tudi v načinu full
+        # 1) destructive commands are rejected even in full mode
         self.write_cfg({"execute": "full"})
         for q in ["DROP TABLE t", "DELETE FROM t", "UPDATE t SET a=1"]:
             err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": q})
             self.assertTrue(err, q)
-            self.assertIn("estruktiv", text)
-        self.assertNotEqual(a.tabs["t2"]["code"], "DROP TABLE t", "zavrnjena koda se ne sme zapisati")
+            self.assertIn("destructive", text)
+        self.assertNotEqual(a.tabs["t2"]["code"], "DROP TABLE t", "rejected code must not be written")
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": "INSERT INTO t VALUES (1)"})
         self.assertFalse(err, text)
-        # ... tudi vsebina taba brez 'code'
+        # ... also the tab content without 'code'
         a.tabs["t1"]["code"] = "TRUNCATE TABLE t"
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t1"})
         self.assertTrue(err)
-        # varovalo se da izklopiti v config.json (uporabnikova odločitev)
+        # the safeguard can be turned off in config.json (the user's decision)
         self.write_cfg({"execute": "full", "safety": {"blockDestructive": False, "destructiveInEditor": "allow"}})
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": "DELETE FROM t"})
         self.assertFalse(err, text)
-        # 2) neverExecute: F5 se ne izvede nikoli, niti z pravilom full
+        # 2) neverExecute: F5 is never executed, not even with a full rule
         executed = []
         orig = a.handlers.get("execute") if hasattr(a, "handlers") else None
         self.write_cfg({"execute": "full", "rules": [{"server": "*", "execute": "full"}], "safety": {"neverExecute": True, "blockDestructive": False}})
         before = dict(a.tabs["t2"])
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": "SELECT 1"})
         self.assertTrue(err)
-        self.assertIn("onemogo", text)
-        self.assertEqual(a.tabs["t2"], before, "pri neverExecute se koda sploh ne sme zapisati")
+        self.assertIn("disabled", text)
+        self.assertEqual(a.tabs["t2"], before, "with neverExecute the code must not be written at all")
         err, text = await self.tool("get_settings")
         self.assertFalse(err, text)
         self.assertIn('"off"', text)
@@ -184,9 +184,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.1)
         err, text = await self.tool("list_registered_servers", {"instance": "1111"})
         self.assertFalse(err, text)
-        self.assertIn("Produkcija", text)
+        self.assertIn("Production", text)
         self.assertNotIn("password", text.lower())
-        err, text = await self.tool("new_tab", {"instance": "1111", "name": "r1", "registered_server": "Produkcija\\Prod"})
+        err, text = await self.tool("new_tab", {"instance": "1111", "name": "r1", "registered_server": "Production\\Prod"})
         self.assertFalse(err, text)
         self.assertEqual(a.tabs[max(a.tabs)]["server"], "srv-prod")
         err, text = await self.tool("new_tab", {"instance": "1111", "registered_server": "nope"})
@@ -194,13 +194,13 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         err, text = await self.tool("new_tab", {"instance": "1111", "registered_server": "Test", "trust_server_certificate": True})
         self.assertTrue(err)
         self.assertIn("allowTrustCertificate", text)
-        # patterns omejijo
+        # patterns restrict
         self.write_cfg({"registeredServers": {"patterns": ["Test"]}})
         err, text = await self.tool("new_tab", {"instance": "1111", "registered_server": "srv-prod"})
         self.assertTrue(err)
-        self.assertIn("dovoljenih", text)
+        self.assertIn("allowed list", text)
         err, text = await self.tool("list_registered_servers", {"instance": "1111"})
-        self.assertNotIn("Prod", text.replace("Produkcija", "") if False else text.split("connectAllowed")[0].replace("srv-test", ""))
+        self.assertNotIn("Prod", text.replace("Production", "") if False else text.split("connectAllowed")[0].replace("srv-test", ""))
         # allow=false
         self.write_cfg({"registeredServers": {"allow": False}})
         err, text = await self.tool("new_tab", {"instance": "1111", "registered_server": "Test"})
@@ -208,9 +208,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         a.transport.close()
 
     async def test_pipe_key_and_token(self):
-        # napačen ključ za pipe: hello zavrnjen
+        # wrong pipe key: hello is rejected
         with self.assertRaises(RuntimeError):
-            await fake_ssms.connect(self.pipe_path, 2222, label="", key="napacen")
+            await fake_ssms.connect(self.pipe_path, 2222, label="", key="wrong")
         self.assertFalse(self.broker.registry.instances)
         a = await fake_ssms.connect(self.pipe_path, 1111, label="")
         for _ in range(50):
@@ -220,7 +220,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(self.broker.registry.instances), ["1111"])
         err, text = await self.tool("list_instances")
         self.assertFalse(err, text)
-        # zamenjava žetona: stari preneha veljati, nov deluje
+        # token rotation: the old one stops working, the new one works
         old = self.token
         self.broker.tokens = type(self.broker.tokens)(self.cfg_path.parent / ".env")
         t1 = self.broker.tokens.get()
@@ -235,7 +235,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_extras(self):
         a = await fake_ssms.connect(self.pipe_path, 1111, label="")
         self.write_cfg({"execute": "full"})
-        # execute z načrtom in client statistics; možnosti se po izvedbi povrnejo
+        # execute with plan and client statistics; options are restored after execution
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": "SELECT 1", "include_plan": True, "include_client_statistics": True})
         self.assertFalse(err, text)
         self.assertIn("ShowPlanXML", text)
@@ -259,7 +259,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         err, text = await self.tool("close_tab", {"instance": "1111", "tab": "t1"})
         self.assertTrue(err)
         self.assertIn("allowCloseTabs", text)
-        # datoteke: privzeto onemogočeno
+        # files: disabled by default
         d = Path(self.tmp.name) / "sql"
         d.mkdir()
         (d / "a.sql").write_text("SELECT 42", encoding="utf-8")
@@ -276,7 +276,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(err)
         err, text = await self.tool("save_tab", {"instance": "1111", "tab": "t1", "path": str(d / "a.sql")})
         self.assertTrue(err)
-        self.assertIn("obstaja", text)
+        self.assertIn("already exists", text)
         err, text = await self.tool("save_tab", {"instance": "1111", "tab": "t1", "path": str(d / "b.sql")})
         self.assertFalse(err, text)
         self.assertEqual(a.saved, str(d / "b.sql"))
@@ -306,8 +306,8 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(0.1)
         a.tabs["t2"]["dirty"] = True
-        a.tabs["t2"]["code"] = "SELECT 'moje delo'"
-        # pid 1111 je izmišljen: preprečimo pravi taskkill
+        a.tabs["t2"]["code"] = "SELECT 'my work'"
+        # pid 1111 is fictitious: prevent a real taskkill
         state = {"alive": True, "closed": []}
 
         def fake_close(pid, force):
@@ -317,7 +317,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(launcher, "close_pid", fake_close), mock.patch.object(launcher, "pid_alive", lambda pid: state["alive"]):
             err, text = await self.tool("stop_ssms", {"instance": "1111"})
             self.assertTrue(err)
-            self.assertIn("Neshranjeni", text)
+            self.assertIn("Unsaved tabs", text)
             self.assertEqual(state["closed"], [])
             err, text = await self.tool("stop_ssms", {"instance": "1111", "discard_changes": True})
             self.assertFalse(err, text)
@@ -325,7 +325,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(state["closed"], [(1111, False)])
         backups = list(Path(self.broker.cfg.log_dir).glob("tab-backups/*/*.sql"))
         self.assertEqual(len(backups), 1)
-        self.assertIn("moje delo", backups[0].read_text(encoding="utf-8"))
+        self.assertIn("my work", backups[0].read_text(encoding="utf-8"))
         self.assertNotIn("t2", a.tabs)
         a.transport.close()
 
@@ -342,13 +342,13 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         a.modal_windows = [{"title": "Connect to Server", "class": "#32770", "text": "certificate chain not trusted", "buttons": ["OK"], "enabled": True, "ours": False}]
         err, text = await self.tool("set_code", {"instance": "1111", "tab": "t2" if "t2" in a.tabs else "t1", "code": "SELECT 1"})
         self.assertTrue(err)
-        self.assertIn("modalno okno", text)
+        self.assertIn("modal window", text)
         err, text = await self.tool("get_modal_state", {"instance": "1111"})
         self.assertIn("certificate", text)
-        # branje je dovoljeno
+        # reading is allowed
         err, text = await self.tool("list_tabs", {"instance": "1111"})
         self.assertFalse(err, text)
-        # naše potrditveno okno ne šteje
+        # our own confirmation dialog does not count
         a.modal_windows[0]["ours"] = True
         err, text = await self.tool("list_tabs", {"instance": "1111"})
         self.assertFalse(err, text)
@@ -362,34 +362,34 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         for tool, args in [("set_code", {"tab": "t2", "code": code}), ("append_code", {"tab": "t2", "code": code}), ("new_tab", {"code": code})]:
             err, text = await self.tool(tool, {"instance": "1111", **args})
             self.assertTrue(err, tool)
-            self.assertIn("prepovedano", text)
+            self.assertIn("prohibited", text)
         self.assertEqual(a.tabs["t2"]["code"], "")
         self.assertNotIn("t3", a.tabs)
         err, text = await self.tool("set_code", {"instance": "1111", "tab": "t2", "code": "SELECT 1"})
         self.assertFalse(err, text)
-        # ask: uporabnik zavrne
+        # ask: the user declines
         self.write_cfg({"execute": "full", "safety": {"destructiveInEditor": "ask"}})
         a.approve = False
         err, text = await self.tool("set_code", {"instance": "1111", "tab": "t2", "code": code})
         self.assertTrue(err)
-        self.assertIn("ni dovolil", text)
+        self.assertIn("did not allow", text)
         self.assertEqual(a.tabs["t2"]["code"], "SELECT 1")
         self.assertEqual(len(a.asked), 1)
         self.assertIn("DROP TABLE", a.asked[0])
-        # ask: iztek časa
+        # ask: timeout
         a.timeout = True
         err, text = await self.tool("set_code", {"instance": "1111", "tab": "t2", "code": code})
         self.assertTrue(err)
         self.assertIn("timeout", text)
         self.assertEqual(a.tabs["t2"]["code"], "SELECT 1")
         a.timeout = False
-        # ask: uporabnik dovoli -> zapisano, ni pa izvedeno
+        # ask: the user allows -> written, but not executed
         a.approve = True
         err, text = await self.tool("set_code", {"instance": "1111", "tab": "t2", "code": code})
         self.assertFalse(err, text)
         self.assertEqual(a.tabs["t2"]["code"], code)
         self.assertFalse(a.tabs["t2"]["executing"])
-        # neškodljiva koda ne sproži vprašanja
+        # harmless code does not trigger a prompt
         n = len(a.asked)
         err, text = await self.tool("set_code", {"instance": "1111", "tab": "t2", "code": "SELECT 2"})
         self.assertFalse(err, text)
@@ -427,7 +427,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.write_cfg({"execute": "readonly", "ssms": {"path": str(cmd), "allowStart": False}})
         err, text = await self.tool("start_ssms", {})
         self.assertTrue(err)
-        self.assertIn("onemogo", text)
+        self.assertIn("disabled", text)
         lines = [json.loads(l) for l in (d / "logs" / "commands.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertTrue(any(l["tool"] == "start_ssms" and l.get("decision") == "started" for l in lines))
         for i in list(self.broker.registry.instances.values()):
@@ -448,7 +448,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         err, text = await self.tool("list_tabs")
         self.assertFalse(err, text)
         self.assertEqual(len(json.loads(text)["tabs"]), 2)
-        # več instanc: brez 'instance' napaka, z 'instance' deluje
+        # multiple instances: error without 'instance', works with 'instance'
         b = await fake_ssms.connect(self.pipe_path, 2222, label="Prod")
         err, text = await self.tool("list_tabs")
         self.assertTrue(err)
@@ -465,7 +465,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": "DELETE FROM t"})
         self.assertTrue(err)
         self.assertIn("readonly", text)
-        self.assertEqual(a.tabs["t2"]["code"], "SELECT 1 AS a", "zavrnjena koda se ne sme zapisati v tab")
+        self.assertEqual(a.tabs["t2"]["code"], "SELECT 1 AS a", "rejected code must not be written to the tab")
         # execute brez 'code' izvede trenutno vsebino taba (tudi preveri jo)
         a.tabs["t1"]["code"] = "UPDATE t SET a=1"
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t1"})
@@ -475,12 +475,12 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.write_cfg({"execute": "off"})
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": "SELECT 1"})
         self.assertTrue(err)
-        self.assertIn("izklopljeno", text)
-        # pravilo po strežniku: full za srv-a
+        self.assertIn("turned off", text)
+        # per-server rule: full for srv-a
         self.write_cfg({"execute": "off", "rules": [{"server": "srv-a", "execute": "full"}]})
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": "INSERT INTO t VALUES (1)"})
         self.assertFalse(err, text)
-        # preimenovanje okna, nov tab, baza
+        # window rename, new tab, database
         err, text = await self.tool("set_window_title", {"instance": "2222", "title": "PROD-A"})
         self.assertFalse(err, text)
         self.assertEqual(b.label, "PROD-A")
@@ -498,7 +498,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         b.transport.close()
         await asyncio.sleep(0.3)
         self.assertEqual(sorted(self.broker.registry.instances), ["1111"])
-        # revizija: vsi ukazi so zapisani, vključno z zavrnjenimi in z odločitvijo
+        # audit: all commands are logged, including rejected ones, with the decision
         lines = [json.loads(l) for l in (Path(self.tmp.name) / "logs" / "commands.jsonl").read_text(encoding="utf-8").splitlines()]
         tools = [l["tool"] for l in lines]
         self.assertIn("execute", tools)

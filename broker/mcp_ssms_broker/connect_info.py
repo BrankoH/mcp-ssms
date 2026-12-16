@@ -1,4 +1,4 @@
-"""Podatki za povezavo odjemalca (IP, port, URL, žeton) in kopiranje v odložišče."""
+"""Client connection details (IP, port, URL, token) and copying to the clipboard."""
 from __future__ import annotations
 
 import ctypes
@@ -7,9 +7,9 @@ from typing import Any
 
 
 def lan_ips() -> list[str]:
-    """IPv4 naslovi tega računalnika (brez loopback in link-local), najprej tisti z privzeto potjo."""
+    """IPv4 addresses of this computer (excluding loopback and link-local), the one with the default route first."""
     out: list[str] = []
-    try:  # naslov vmesnika s privzeto potjo (UDP connect ne pošlje paketov)
+    try:  # address of the interface with the default route (UDP connect sends no packets)
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("10.255.255.255", 1))
         out.append(s.getsockname()[0])
@@ -38,27 +38,27 @@ def info(host: str, port: int, token: str | None = None) -> dict[str, Any]:
 
 
 def agent_text(host: str, port: int, token: str, ip: str | None = None) -> str:
-    """Besedilo, ki ga prilepimo AI agentu: vse za povezavo na MCP strežnik."""
+    """Text to paste to an AI agent: everything needed to connect to the MCP server."""
     d = info(host, port)
     ip = ip or (d["ips"][0] if d["ips"] else "<IP>")
     url = f"http://{ip}:{port}/mcp"
     return (
-        "MCP strežnik za Microsoft SSMS (transport: streamable HTTP, samo LAN)\n"
+        "MCP server for Microsoft SSMS (transport: streamable HTTP, LAN only)\n"
         f"URL: {url}\n"
-        f"Glava: Authorization: Bearer {token}\n"
+        f"Header: Authorization: Bearer {token}\n"
         "\n"
         "Claude Code:\n"
         f'claude mcp add --transport http ssms {url} --header "Authorization: Bearer {token}"\n'
         "\n"
-        "Ostali odjemalci (JSON):\n"
+        "Other clients (JSON):\n"
         f'{{"mcpServers": {{"ssms": {{"type": "http", "url": "{url}", "headers": {{"Authorization": "Bearer {token}"}}}}}}}}\n'
         "\n"
-        "Začni z orodjema get_settings in list_instances. Žetona ne shranjuj v repozitorij.\n"
+        "Start with the get_settings and list_instances tools. Do not store the token in a repository.\n"
     )
 
 
 def set_clipboard(text: str) -> bool:
-    """Besedilo v odložišče (Windows, Unicode)."""
+    """Put text on the clipboard (Windows, Unicode)."""
     CF_UNICODETEXT, GMEM_MOVEABLE = 13, 0x0002
     u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
     u32.OpenClipboard.argtypes = [ctypes.c_void_p]

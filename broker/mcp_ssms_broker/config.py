@@ -1,4 +1,4 @@
-"""Branje in samodejno ponovno nalaganje config.json."""
+"""Reading and automatic reloading of config.json."""
 from __future__ import annotations
 
 import fnmatch
@@ -14,7 +14,7 @@ from typing import Any
 log = logging.getLogger("mcp_ssms.config")
 
 MODES = ("off", "readonly", "full")
-# V zamrznjenem .exe so config/.env/logs ob izvršljivi datoteki
+# In the frozen .exe, config/.env/logs sit next to the executable
 BASE_DIR = (Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False)
             else Path(__file__).resolve().parent.parent)
 
@@ -92,11 +92,11 @@ class Config:
     raw: dict = field(default_factory=dict, compare=False)
 
     def effective_mode(self, server: str | None, database: str | None) -> tuple[str, str]:
-        """Vrne (način, razlog) za dani strežnik/bazo: prvo ujemajoče pravilo, sicer privzeti `execute`."""
+        """Return (mode, reason) for the given server/database: the first matching rule, otherwise the default `execute`."""
         for i, r in enumerate(self.rules):
             if r.matches(server or "", database or ""):
-                return r.execute, f"pravilo #{i + 1} ({r.server} / {r.database})"
-        return self.execute, "privzeto"
+                return r.execute, f"rule #{i + 1} ({r.server} / {r.database})"
+        return self.execute, "default"
 
     @property
     def pipe_path(self) -> str:
@@ -114,18 +114,18 @@ def parse_config(data: dict) -> Config:
     d = _merge(DEFAULT_CONFIG, data)
     mode = str(d["execute"]).lower()
     if mode not in MODES:
-        raise ValueError(f"execute mora biti eden od {MODES}, ne '{d['execute']}'")
+        raise ValueError(f"execute must be one of {MODES}, not '{d['execute']}'")
     rules = []
     for i, r in enumerate(d.get("rules") or []):
         m = str(r.get("execute", "")).lower()
         if m not in MODES:
-            raise ValueError(f"rules[{i}].execute mora biti eden od {MODES}")
+            raise ValueError(f"rules[{i}].execute must be one of {MODES}")
         rules.append(Rule(str(r.get("server", "*")), str(r.get("database", "*")), m))
     editor_mode = str(d["safety"]["destructiveInEditor"]).lower()
     if editor_mode not in ("block", "ask", "allow"):
-        raise ValueError("safety.destructiveInEditor mora biti block, ask ali allow")
+        raise ValueError("safety.destructiveInEditor must be block, ask or allow")
     never = bool(d["safety"]["neverExecute"])
-    if never:  # trdo varovalo: nobeno pravilo ne more vklopiti izvajanja
+    if never:  # hard safeguard: no rule can enable execution
         mode = "off"
         rules = [Rule(r.server, r.database, "off") for r in rules]
     pipe = str(d["pipeName"]).replace("{user}", getpass.getuser())
@@ -169,7 +169,7 @@ def parse_config(data: dict) -> Config:
 
 
 class ConfigStore:
-    """Drži trenutno veljavno konfiguracijo; ob spremembi datoteke jo ponovno prebere. Neveljavna sprememba se zavrne (obdrži se stara)."""
+    """Holds the currently valid configuration; re-reads it when the file changes. An invalid change is rejected (the old one is kept)."""
 
     def __init__(self, path: Path | str | None = None):
         self.path = Path(path or os.environ.get("MCP_SSMS_CONFIG") or BASE_DIR / "config.json")
@@ -178,7 +178,7 @@ class ConfigStore:
         self.last_error: str | None = None
         if not self.path.exists():
             self.path.write_text(json.dumps(DEFAULT_CONFIG, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            log.warning("config.json ni obstajal, ustvarjen privzet: %s", self.path)
+            log.warning("config.json did not exist, created default: %s", self.path)
         self._load(first=True)
 
     def _load(self, first: bool = False) -> None:
@@ -191,11 +191,11 @@ class ConfigStore:
             self._mtime = mt
             self.last_error = None
             if not first:
-                log.info("config.json ponovno naložen (execute=%s)", self._cfg.execute)
+                log.info("config.json reloaded (execute=%s)", self._cfg.execute)
         except Exception as e:  # noqa: BLE001
             self.last_error = f"{type(e).__name__}: {e}"
             self._mtime = self.path.stat().st_mtime if self.path.exists() else -1.0
-            log.error("config.json neveljaven, ostane prejšnji: %s", self.last_error)
+            log.error("config.json invalid, keeping the previous one: %s", self.last_error)
             if first and self._cfg is None:
                 raise
 

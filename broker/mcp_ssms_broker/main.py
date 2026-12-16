@@ -1,4 +1,4 @@
-"""Zagon: python -m mcp_ssms_broker [--no-tray] [--config pot]."""
+"""Start: python -m mcp_ssms_broker [--no-tray] [--config path]."""
 from __future__ import annotations
 
 import argparse
@@ -32,42 +32,42 @@ def setup_logging(log_dir: Path, console: bool) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="mcp_ssms_broker")
-    ap.add_argument("--config", help="pot do config.json")
-    ap.add_argument("--version", action="store_true", help="izpiše različico in konča")
-    ap.add_argument("--info", action="store_true", help="izpiše IP, port in URL za odjemalce in konča")
-    ap.add_argument("--show-token", action="store_true", help="skupaj z --info izpiše tudi žeton")
-    ap.add_argument("--rotate-token", action="store_true", help="ustvari nov žeton (stari preneha veljati; tekoči broker ga prebere sam)")
-    ap.add_argument("--no-tray", action="store_true", help="brez ikone v opravilni vrstici (konzola)")
+    ap.add_argument("--config", help="path to config.json")
+    ap.add_argument("--version", action="store_true", help="print the version and exit")
+    ap.add_argument("--info", action="store_true", help="print the IP, port and URL for clients and exit")
+    ap.add_argument("--show-token", action="store_true", help="together with --info, also print the token")
+    ap.add_argument("--rotate-token", action="store_true", help="create a new token (the old one stops working; the running broker picks it up by itself)")
+    ap.add_argument("--no-tray", action="store_true", help="no tray icon (console)")
     args = ap.parse_args(argv)
-    if sys.stdout is None:  # pythonw: brez konzole
+    if sys.stdout is None:  # pythonw: no console
         sys.stdout = open(os.devnull, "w")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w")
     if args.version:
         from . import EXPECTED_VSIX, __version__
-        print(f"MCP SSMS broker {__version__} (pričakovana razširitev {EXPECTED_VSIX})")
+        print(f"MCP SSMS broker {__version__} (expected extension {EXPECTED_VSIX})")
         return 0
     store = ConfigStore(args.config)
     if args.rotate_token:
         t = TokenStore().rotate()
-        print("Žeton zamenjan. Nov žeton: " + t)
+        print("Token rotated. New token: " + t)
         return 0
     if args.info:
         from . import connect_info
         c = store.get()
         tok = TokenStore().get()
         d = connect_info.info(c.host, c.port)
-        print(f"Računalnik: {d['host']}\nPort: {d['port']}")
+        print(f"Computer: {d['host']}\nPort: {d['port']}")
         for ip, url in zip(d["ips"], d["urls"]):
             print(f"IP: {ip}\nURL: {url}")
-        print("Žeton: " + (tok if args.show_token else "(skrit; --show-token ga izpiše, ali tray: Kopiraj podatke za povezavo)"))
+        print("Token: " + (tok if args.show_token else "(hidden; --show-token prints it, or tray: Copy connection details)"))
         return 0
     setup_logging(store.get().log_dir, console=args.no_tray or sys.stderr is not None and sys.stderr.isatty())
     broker = Broker(store)
-    broker.tokens.get()  # ustvari .env, če ga ni
+    broker.tokens.get()  # creates .env if it does not exist
     token = None
     loop = asyncio.new_event_loop()
-    stop = asyncio.Event()  # ustvarjen v zanki spodaj
+    stop = asyncio.Event()  # created in the loop below
 
     def runner() -> None:
         asyncio.set_event_loop(loop)
@@ -76,8 +76,8 @@ def main(argv: list[str] | None = None) -> int:
         ready.set()
         try:
             loop.run_until_complete(run_server(broker, token, stop))
-        except BaseException:  # noqa: BLE001  (pythonw nima konzole: napako zapišemo v dnevnik)
-            logging.getLogger("mcp_ssms").exception("Strežnik se je ustavil z napako")
+        except BaseException:  # noqa: BLE001  (pythonw has no console: we write the error to the log)
+            logging.getLogger("mcp_ssms").exception("Server stopped with an error")
 
     ready = threading.Event()
     t = threading.Thread(target=runner, name="broker-loop", daemon=True)
@@ -94,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
             request_stop()
             t.join(5)
         return 0
-    from .tray import Tray  # uvoz šele tu, da --no-tray ne zahteva pystray/Pillow
+    from .tray import Tray  # imported only here so --no-tray does not require pystray/Pillow
 
     Tray(broker, loop, request_stop).run()
     t.join(5)

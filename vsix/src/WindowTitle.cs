@@ -1,4 +1,4 @@
-﻿// Ime okna SSMS kot predpona naslova glavnega okna (za razlikovanje v opravilni vrstici). Ne ohranja se po zagonu (razen prek env MCP_SSMS_LABEL).
+﻿// SSMS window name as a prefix of the main window title (to tell windows apart in the taskbar). Not persisted across restarts (except via the MCP_SSMS_LABEL env var).
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -14,7 +14,7 @@ namespace McpSsms
 
         static Window Main { get { return Application.Current != null ? Application.Current.MainWindow : null; } }
 
-        /// <summary>Ob zagonu (UI nit): uveljavi začetni label in se pripne na spremembe naslova.</summary>
+        /// <summary>At startup (UI thread): applies the initial label and hooks title changes.</summary>
         public static void Init() { Ui.Run(() => { Hook(); Apply(); }); }
 
         static void Hook()
@@ -47,7 +47,7 @@ namespace McpSsms
 
         public static object Prompt()
         {
-            var r = Ui.Run(() => Microsoft.VisualBasic.Interaction.InputBox("Ime tega okna SSMS (prikazano v opravilni vrstici). Prazno = brez spremembe.", "MCP SSMS", Label));
+            var r = Ui.Run(() => Microsoft.VisualBasic.Interaction.InputBox("Name of this SSMS window (shown in the taskbar). Empty = no change.", "MCP SSMS", Label));
             if (!string.IsNullOrWhiteSpace(r)) Set(r);
             return Result();
         }

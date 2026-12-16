@@ -1,65 +1,65 @@
-﻿# Protokol VSIX <-> broker (različica 1)
+﻿# VSIX <-> broker protocol (version 1)
 
-*16.12.26 | Dogovor za implementacijo VSIX odjemalca. Referenčna implementacija strežniške strani: `mcp_ssms_broker/registry.py`, simulirani odjemalec: `tests/fake_ssms.py`.*
+*16.12.26 | Agreement for implementing the VSIX client. Reference implementation of the server side: `mcp_ssms_broker/registry.py`; simulated client: `tests/fake_ssms.py`.*
 
 ## Transport
-- Windows named pipe `\\.\pipe\mcp-ssms-<uporabnik>` (ime iz `config.json` -> `pipeName`, `{user}` = `Environment.UserName`). Broker in SSMS morata teči pod istim uporabnikom.
-- Okvirji: ena vrstica = en JSON objekt, UTF-8, zaključek `\n`. Pipe v bajtnem načinu (`PipeTransmissionMode.Byte`), `NamedPipeClientStream(".", ime, InOut, Asynchronous)`.
-- VSIX je odjemalec: ob zagonu SSMS (ali prvem urejevalniku) se poveže; če brokerja ni, poskuša znova (npr. vsakih 5 s). Ob izgubi povezave jo vzpostavi znova in pošlje nov `hello`.
+- Windows named pipe `\\.\pipe\mcp-ssms-<user>` (name from `config.json` -> `pipeName`, `{user}` = `Environment.UserName`). The broker and SSMS must run under the same user.
+- Framing: one line = one JSON object, UTF-8, terminated by `\n`. Pipe in byte mode (`PipeTransmissionMode.Byte`), `NamedPipeClientStream(".", name, InOut, Asynchronous)`.
+- The VSIX is the client: it connects when SSMS starts (or at the first editor); if the broker is not there, it retries (e.g. every 5 s). If the connection is lost, it reconnects and sends a new `hello`.
 
-## Rokovanje
-VSIX -> broker, takoj po povezavi:
+## Handshake
+VSIX -> broker, right after connecting:
 ```json
-{"type":"hello","protocol":1,"pid":1234,"ssmsVersion":"22.3.11505.172","extVersion":"0.3.0","title":"<naslov glavnega okna>","label":"<ime okna, če je nastavljeno>"}
+{"type":"hello","protocol":1,"pid":1234,"ssmsVersion":"22.3.11505.172","extVersion":"0.3.0","title":"<main window title>","label":"<window name, if set>"}
 ```
-broker -> VSIX: `{"type":"welcome","instanceId":"1234","protocol":1}` ali `{"type":"error","message":"..."}` in zaprtje.
+broker -> VSIX: `{"type":"welcome","instanceId":"1234","protocol":1}` or `{"type":"error","message":"..."}` followed by closing the connection.
 
-## Zahteve (broker -> VSIX) in odgovori
+## Requests (broker -> VSIX) and responses
 ```json
 {"type":"request","id":7,"method":"list_tabs","params":{}}
-{"type":"response","id":7,"result":{...}}            // uspeh
-{"type":"response","id":7,"error":{"code":-1,"message":"..."}}   // napaka (sporočilo vidi MCP odjemalec)
+{"type":"response","id":7,"result":{...}}            // success
+{"type":"response","id":7,"error":{"code":-1,"message":"..."}}   // error (the message is visible to the MCP client)
 ```
-Vsak klic izvedi na UI niti SSMS (`sc.Invoke`), razen čakanja na konec izvajanja. Zahteve so neodvisne; več jih je lahko v teku hkrati.
+Run every call on the SSMS UI thread (`sc.Invoke`), except waiting for execution to finish. Requests are independent; several can be in flight at once.
 
-`tab` je v vseh metodah **id ali ime taba**; `null`/izpuščen = aktivni tab. Id naj bo stabilen za življenjsko dobo taba (npr. ime začasne datoteke brez končnice).
+In all methods `tab` is the **id or name of the tab**; `null`/omitted = the active tab. The id should be stable for the lifetime of the tab (e.g. the temporary file name without extension).
 
-| metoda | params | result |
+| method | params | result |
 |---|---|---|
-| `info` | `{}` | `{"title","label","tabCount","activeTab":{"name","server","database"}}` (broker kliče vsakih 5 s za tray) |
+| `info` | `{}` | `{"title","label","tabCount","activeTab":{"name","server","database"}}` (the broker calls it every 5 s for the tray) |
 | `list_tabs` | `{}` | `{"tabs":[{"id","name","caption","server","database","login","spid","connected","executing","dirty","active","length"}]}` |
-| `get_connection` | `{"tab"}` | `{"tab":"<id>","server","database","login","spid","authType","serverVersion","connected","executing"}` (`database` iz `m_connection.Database`) |
+| `get_connection` | `{"tab"}` | `{"tab":"<id>","server","database","login","spid","authType","serverVersion","connected","executing"}` (`database` from `m_connection.Database`) |
 | `get_code` | `{"tab"}` | `{"tab","code"}` (`GetEditorText()`) |
-| `set_code` | `{"tab","code"}` | `{"ok":true,"length"}` (ITextBuffer edit na UI niti, ne krade fokusa) |
+| `set_code` | `{"tab","code"}` | `{"ok":true,"length"}` (ITextBuffer edit on the UI thread, does not steal focus) |
 | `append_code` | `{"tab","code"}` | `{"ok":true,"length"}` |
-| `rename_tab` | `{"tab","name"}` | `{"ok":true}` (`VSFPROPID_OwnerCaption`; prazen `name` => `"%2"`) |
-| `new_tab` | `{"name","database","code"}` (vsi neobvezni) | `{"tab":{...kot v list_tabs}}` (`File.NewQuery`, nato čakaj na nov dokument; izbira baze `ChangeDatabaseConnection`) |
+| `rename_tab` | `{"tab","name"}` | `{"ok":true}` (`VSFPROPID_OwnerCaption`; empty `name` => `"%2"`) |
+| `new_tab` | `{"name","database","code"}` (all optional) | `{"tab":{...as in list_tabs}}` (`File.NewQuery`, then wait for the new document; database selected with `ChangeDatabaseConnection`) |
 | `set_database` | `{"tab","database"}` | `{"ok":true,"database"}` |
 | `execute` | `{"tab","expectedCode","timeoutMs"}` | `{"finished":bool,"elapsedMs":int,"error":null\|"..."}` |
-| `get_results` | `{"tab","maxRows"}` | `{"resultSets":[{"columns":[{"name","type"}],"rows":[[...]],"rowCount":N,"truncated":bool}],"messages":"<besedilo Messages>"}` |
+| `get_results` | `{"tab","maxRows"}` | `{"resultSets":[{"columns":[{"name","type"}],"rows":[[...]],"rowCount":N,"truncated":bool}],"messages":"<Messages text>"}` |
 | `cancel_execute` | `{"tab"}` | `{"ok":true}` (`DoCancelExec`/`SyncCancelExecution`) |
-| `set_window_title` | `{"title"}` | `{"title":"<polni naslov>","label":"<title>"}` |
-| `prompt_window_title` | `{}` | `{"title","label"}`: VSIX pokaže vnosno okno (npr. `Microsoft.VisualBasic.Interaction.InputBox`) v SSMS, uporabnik vpiše ime; sproži ga tray menu |
+| `set_window_title` | `{"title"}` | `{"title":"<full title>","label":"<title>"}` |
+| `prompt_window_title` | `{}` | `{"title","label"}`: the VSIX shows an input box (e.g. `Microsoft.VisualBasic.Interaction.InputBox`) in SSMS, the user types the name; triggered by the tray menu |
 
-### Pravila za `execute`
-- `expectedCode`: če se vsebina taba razlikuje od `expectedCode`, **ne izvajaj** in vrni napako ("Koda v tabu se je spremenila od preverjanja"). To zapre režo med preverjanjem `readonly` v brokerju in izvedbo.
-- Zagon: `OnExecScript(sc, EventArgs.Empty)` (sender mora biti ne-null). Če je v tabu izbrano besedilo, SSMS izvede samo izbiro; zato pred izvedbo izbiro počisti ali pa `expectedCode` primerjaj s celim tabom in izvedi cel tab.
-- Čakanje: ~400 ms, nato poll `IsExecuting` na 100 ms do `timeoutMs`. Ob preteku vrni `finished:false` (poizvedba teče naprej; broker ne prekliče sam).
-- Rezultate (`get_results`) beri z grida: `GridResultsGrid.GridStorage` (`QEResultSet`): `NumRows()`, `ColumnNames`, `IsCellDataNull`, `GetCellDataAsString` za stolpce `1..TotalNumberOfColumns-1`. Vrednosti NULL pošlji kot `null`, številke lahko kot niz (`GetCellDataAsString`). Več result setov = več `GridControl` v `m_sqlResultsControl`.
+### Rules for `execute`
+- `expectedCode`: if the tab content differs from `expectedCode`, **do not execute** and return an error ("The code in the tab has changed since it was checked"). This closes the gap between the `readonly` check in the broker and the execution.
+- Start: `OnExecScript(sc, EventArgs.Empty)` (sender must be non-null). If text is selected in the tab, SSMS executes only the selection; so either clear the selection before executing, or compare `expectedCode` with the whole tab and execute the whole tab.
+- Waiting: ~400 ms, then poll `IsExecuting` every 100 ms up to `timeoutMs`. On timeout return `finished:false` (the query keeps running; the broker does not cancel it by itself).
+- Read results (`get_results`) from the grid: `GridResultsGrid.GridStorage` (`QEResultSet`): `NumRows()`, `ColumnNames`, `IsCellDataNull`, `GetCellDataAsString` for columns `1..TotalNumberOfColumns-1`. Send NULL values as `null`; numbers may be sent as strings (`GetCellDataAsString`). Several result sets = several `GridControl`s in `m_sqlResultsControl`.
 
-### Ime glavnega okna (za razlikovanje v opravilni vrstici)
-VSIX naj ime okna drži kot predpono naslova glavnega okna: `"<label> - <izvirni naslov>"`. SSMS naslov sproti prepisuje, zato naj VSIX naslov znova nastavi ob vsaki spremembi (`DependencyPropertyDescriptor.FromProperty(Window.TitleProperty, typeof(Window)).AddValueChanged(...)` na `Application.Current.MainWindow`, z zaščito pred rekurzijo). Prazen `title` odstrani predpono. Ime je vezano na tekoči proces; trajno shranjevanje po zagonu SSMS še ni odločeno (glej README).
+### Main window name (to tell windows apart in the taskbar)
+The VSIX should keep the window name as a prefix of the main window title: `"<label> - <original title>"`. SSMS keeps overwriting the title, so the VSIX should set the title again on every change (`DependencyPropertyDescriptor.FromProperty(Window.TitleProperty, typeof(Window)).AddValueChanged(...)` on `Application.Current.MainWindow`, with a recursion guard). An empty `title` removes the prefix. The name is bound to the running process; persisting it across SSMS restarts is not decided yet (see README).
 
-## Dogodki (VSIX -> broker, neobvezno)
-`{"type":"event","name":"title","data":"<novi naslov okna>"}`: broker ga prikaže v tray.
+## Events (VSIX -> broker, optional)
+`{"type":"event","name":"title","data":"<new window title>"}`: the broker shows it in the tray.
 
-## Zagon SSMS iz brokerja
-Broker (orodje `start_ssms`, tray) zažene `SSMS.exe` (`-S -d -E`, `.sql`) v svoji seji in nastavi okoljsko spremenljivko `MCP_SSMS_LABEL`; VSIX jo prebere (`WindowTitle.Label`) in ime okna uveljavi ob zagonu. Instanca se zaznava po `hello` (pid = pid zagnanega procesa ali nova instanca).
+## Starting SSMS from the broker
+The broker (tool `start_ssms`, tray) launches `SSMS.exe` (`-S -d -E`, `.sql`) in its own session and sets the environment variable `MCP_SSMS_LABEL`; the VSIX reads it (`WindowTitle.Label`) and applies the window name at startup. The instance is detected by `hello` (pid = pid of the launched process, or a new instance).
 
-`confirm` (broker -> VSIX): params `{title, message, timeoutSeconds}`, result `{approved: bool}`. VSIX pokaže modalno okno Da/Ne (privzeto Ne) v SSMS; ob timeoutu `approved=false`. Uporablja ga broker za `safety.destructiveInEditor=ask`.
+`confirm` (broker -> VSIX): params `{title, message, timeoutSeconds}`, result `{approved: bool}`. The VSIX shows a modal Yes/No window (default No) in SSMS; on timeout `approved=false`. The broker uses it for `safety.destructiveInEditor=ask`.
 
 ## Registered Servers (VSIX 0.3.5)
 
-`list_registered_servers` (broker -> VSIX): result `{servers:[{name, path, group, server, description, authentication, user, defaultDatabase, savedPassword}]}`. Gesla se nikoli ne vrnejo.
+`list_registered_servers` (broker -> VSIX): result `{servers:[{name, path, group, server, description, authentication, user, defaultDatabase, savedPassword}]}`. Passwords are never returned.
 
-`new_tab` sprejme dodatni param `registeredServer` (ime, pot `skupina\ime` ali ime strežnika). VSIX odpre povezan tab prek `ScriptFactory.CreateNewBlankScript(ScriptType.Sql, UIConnectionInfo, null)`; `database` je začetna baza. SQL prijava brez shranjenega gesla se zavrne (SSMS bi zahteval vnos). Broker pred klicem preveri `registeredServers.allow` in `patterns` (fnmatch po poti in imenu).
+`new_tab` accepts an additional param `registeredServer` (name, path `group\name`, or server name). The VSIX opens a connected tab via `ScriptFactory.CreateNewBlankScript(ScriptType.Sql, UIConnectionInfo, null)`; `database` is the initial database. A SQL login without a saved password is rejected (SSMS would prompt for it). Before the call the broker checks `registeredServers.allow` and `patterns` (fnmatch on path and name).

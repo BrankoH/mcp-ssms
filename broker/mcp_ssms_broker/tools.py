@@ -1,4 +1,4 @@
-"""MCP orodja (FastMCP). Politika `execute` in revizija se izvedeta v brokerju, VSIX izvaja samo ukaze."""
+"""MCP tools (FastMCP). The `execute` policy and auditing run in the broker; the VSIX only carries out commands."""
 from __future__ import annotations
 
 from typing import Any
@@ -18,16 +18,16 @@ from .registry import BrokerError
 from .sqlguard import check_destructive, check_readonly
 
 INSTRUCTIONS = (
-    "Orodja za upravljanje odprtih oken SQL Server Management Studio 22 (tabi, koda, izvajanje, rezultati). "
-    "Če je povezanih več SSMS, podaj 'instance' (pid ali oznaka iz list_instances). "
-    "'tab' je id ali ime taba iz list_tabs; če ga izpustiš, je mišljen aktivni tab. "
-    "Izvajanje (execute) je lahko izklopljeno ali omejeno na branje; glej get_settings. "
-    "Pazi: set_code prepiše vsebino taba, ki ga uporabnik morda ureja; za nove poizvedbe raje uporabi new_tab."
+    "Tools for controlling open SQL Server Management Studio 22 windows (tabs, code, execution, results). "
+    "If several SSMS instances are connected, pass 'instance' (pid or label from list_instances). "
+    "'tab' is a tab id or name from list_tabs; if omitted, the active tab is used. "
+    "Execution (execute) may be disabled or restricted to read-only; see get_settings. "
+    "Caution: set_code overwrites the tab content, which the user may be editing; for new queries prefer new_tab."
 )
 
 
 def _trim(res: dict, max_rows: int, max_cell: int, max_total: int = 0) -> dict:
-    """Omeji vrstice, dolžino celic in skupno velikost rezultatov (max_total znakov; 0 = brez omejitve)."""
+    """Limit rows, cell length and total result size (max_total characters; 0 = unlimited)."""
     used = 0
     for rs in (res or {}).get("resultSets", []) or []:
         rows = rs.get("rows", [])
@@ -38,7 +38,7 @@ def _trim(res: dict, max_rows: int, max_cell: int, max_total: int = 0) -> dict:
         for r in rs.get("rows", []):
             for i, v in enumerate(r):
                 if isinstance(v, str) and len(v) > max_cell:
-                    r[i] = v[:max_cell] + f"…[{len(v)} znakov]"
+                    r[i] = v[:max_cell] + f"…[{len(v)} chars]"
             size = sum(len(str(v)) + 3 for v in r)
             if max_total and used + size > max_total:
                 rs["truncated"] = True
@@ -51,7 +51,7 @@ def _trim(res: dict, max_rows: int, max_cell: int, max_total: int = 0) -> dict:
 
 
 def _clean_grids(grids: list) -> list:
-    """Odstrani stolpce, ki jih SSMS vrne kot 'Cell is not a string.' (skrite/grafične celice)."""
+    """Remove columns that SSMS returns as 'Cell is not a string.' (hidden/graphical cells)."""
     bad = "Cell is not a string."
     for g in grids:
         rows = g.get("rows") or []
@@ -68,7 +68,7 @@ def _cap_plans(plans: list, limit: int) -> list:
     out = []
     for x in plans:
         x = str(x)
-        out.append(x if not limit or len(x) <= limit else x[:limit] + f"…[skrajšano, {len(x)} znakov]")
+        out.append(x if not limit or len(x) <= limit else x[:limit] + f"…[truncated, {len(x)} chars]")
     return out
 
 
@@ -87,7 +87,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def list_instances(ctx: Context) -> dict:
-        """Seznam povezanih oken SSMS (pid, oznaka okna, verzija, aktivna povezava)."""
+        """List connected SSMS windows (pid, window label, version, active connection)."""
         async with broker.command(ctx, "list_instances") as note:
             note["count"] = len(reg.instances)
             return {"instances": [i.summary() for i in reg.instances.values()]}
@@ -97,7 +97,7 @@ def build_server(broker: Broker) -> FastMCP:
         return any(fnmatch.fnmatchcase(str(s.get(k, "")).lower(), p) for p in pats for k in ("path", "name"))
 
     async def editor_guard(inst: Any, code: str | None, note: dict, tab: str | None, action: str) -> None:
-        """Pisanje destruktivne kode v tab: block = zavrni, ask = SSMS vpraša uporabnika, allow = brez preverjanja."""
+        """Writing destructive code into a tab: block = reject, ask = SSMS asks the user, allow = no check."""
         cf = broker.cfg
         if code is None or cf.destructive_in_editor == "allow":
             return
@@ -107,32 +107,32 @@ def build_server(broker: Broker) -> FastMCP:
         note["reason"] = g.reason
         if cf.destructive_in_editor == "block":
             note["decision"] = "blocked-editor"
-            raise BrokerError(f"Zavrnjeno: koda vsebuje destruktivne ukaze in njeno pisanje v tab je prepovedano (safety.destructiveInEditor=block). {g.reason}")
+            raise BrokerError(f"Rejected: the code contains destructive commands and writing it to a tab is prohibited (safety.destructiveInEditor=block). {g.reason}")
         excerpt = code.strip()[:700] + ("…" if len(code.strip()) > 700 else "")
-        msg = (f"AI želi {action} (tab: {tab or 'aktivni'}) kodo z destruktivnimi ukazi.\n\nRazlog: {g.reason}\n\nKoda:\n{excerpt}\n\n"
-               "Koda se samo zapiše v tab, ne izvede se. Dovolim?")
+        msg = (f"The AI wants to {action} (tab: {tab or 'active'}) code with destructive commands.\n\nReason: {g.reason}\n\nCode:\n{excerpt}\n\n"
+               "The code is only written to the tab, not executed. Allow?")
         try:
-            r = await broker.call(inst, "confirm", {"title": "MCP SSMS: destruktivna koda", "message": msg, "timeoutSeconds": int(cf.ask_timeout)}, timeout=cf.ask_timeout + 15)
+            r = await broker.call(inst, "confirm", {"title": "MCP SSMS: destructive code", "message": msg, "timeoutSeconds": int(cf.ask_timeout)}, timeout=cf.ask_timeout + 15)
         except BrokerError as e:
             note["decision"] = "blocked-editor-noask"
-            raise BrokerError(f"Zavrnjeno: potrditve v SSMS ni bilo mogoče pridobiti ({e}). Koda ni bila zapisana.") from e
+            raise BrokerError(f"Rejected: could not obtain confirmation in SSMS ({e}). The code was not written.") from e
         if (r or {}).get("timedOut"):
             note["decision"] = "timeout"
-            raise BrokerError(f"Uporabnik v SSMS se ni odzval v {int(cf.ask_timeout)} s (timeout). Koda ni bila zapisana.")
+            raise BrokerError(f"The user in SSMS did not respond within {int(cf.ask_timeout)} s (timeout). The code was not written.")
         if not (r or {}).get("approved"):
             note["decision"] = "denied-by-user"
-            raise BrokerError("Uporabnik v SSMS ni dovolil vpisa destruktivne kode. Koda ni bila zapisana.")
+            raise BrokerError("The user in SSMS did not allow writing the destructive code. The code was not written.")
         note["editorApproval"] = "approved-by-user"
 
     @mcp.tool()
     async def about(ctx: Context) -> dict:
-        """O programu: različica brokerja, pričakovana različica razširitve, protokol, računalnik, povezani SSMS z različicami razširitve (brez skrivnosti)."""
+        """About: broker version, expected extension version, protocol, machine, and connected SSMS instances with their extension versions (no secrets)."""
         async with broker.command(ctx, "about"):
             return about_mod.about(broker)
 
     @mcp.tool()
     async def check_update(ctx: Context) -> dict:
-        """Preveri, ali je na GitHubu (update.repo v config.json) novejša izdaja. Samo obvesti; nameščanje izvede uporabnik z install\\Update-McpSsms.ps1."""
+        """Check whether a newer release exists on GitHub (update.repo in config.json). Notification only; the user installs it with install\\Update-McpSsms.ps1."""
         async with broker.command(ctx, "check_update") as note:
             r = await asyncio.to_thread(update_mod.check, broker.cfg.update_repo)
             note["updateAvailable"] = r.get("updateAvailable")
@@ -140,7 +140,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def get_settings(ctx: Context) -> dict:
-        """Trenutne nastavitve brokerja: način izvajanja (off/readonly/full), pravila po strežniku/bazi in omejitve. Nastavitev lahko spremeni samo uporabnik v config.json."""
+        """Current broker settings: execution mode (off/readonly/full), per-server/database rules and limits. Only the user can change settings, in config.json."""
         async with broker.command(ctx, "get_settings"):
             cf = broker.cfg
             return {
@@ -155,7 +155,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def list_tabs(ctx: Context, instance: str | None = None) -> dict:
-        """Seznam odprtih tabov v SSMS: id, ime, strežnik, baza, login, spid, ali se izvaja, ali je aktiven."""
+        """List open tabs in SSMS: id, name, server, database, login, spid, whether executing, whether active."""
         async with broker.command(ctx, "list_tabs", instance=instance) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -163,36 +163,36 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def new_tab(ctx: Context, instance: str | None = None, name: str | None = None, database: str | None = None, code: str | None = None, registered_server: str | None = None, trust_server_certificate: bool | None = None) -> dict:
-        """Odpre nov query tab (podeduje povezavo aktivnega taba). Neobvezno: ime taba, baza, začetna koda (ne izvede je).
-        Z 'registered_server' (ime ali pot skupina\\ime iz list_registered_servers) se tab poveže na registriran strežnik iz SSMS (Registered Servers); 'database' je takrat začetna baza. 'trust_server_certificate' prepiše nastavitev registracije (dovoljeno samo z registeredServers.allowTrustCertificate=true v config.json)."""
+        """Open a new query tab (inherits the connection of the active tab). Optional: tab name, database, initial code (not executed).
+        With 'registered_server' (name or group\\name path from list_registered_servers) the tab connects to a registered server from SSMS (Registered Servers); 'database' is then the initial database. 'trust_server_certificate' overrides the registration setting (allowed only with registeredServers.allowTrustCertificate=true in config.json)."""
         async with broker.command(ctx, "new_tab", instance=instance, name=name, database=database, code=code, registered_server=registered_server, trust_server_certificate=trust_server_certificate) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
             if registered_server:
                 cf = broker.cfg
                 if not cf.allow_registered:
-                    raise BrokerError("Povezovanje na registrirane strežnike je v config.json onemogočeno (registeredServers.allow=false).")
+                    raise BrokerError("Connecting to registered servers is disabled in config.json (registeredServers.allow=false).")
                 key = registered_server.lower()
                 lst = (await broker.call(inst, "list_registered_servers", {})).get("servers", [])
                 hit = [x for x in lst if key in (str(x.get("path", "")).lower(), str(x.get("name", "")).lower(), str(x.get("server", "")).lower())]
                 if not hit:
-                    raise BrokerError(f"Registriran strežnik '{registered_server}' ne obstaja (list_registered_servers).")
+                    raise BrokerError(f"Registered server '{registered_server}' does not exist (list_registered_servers).")
                 if not all(_reg_allowed(cf, x) for x in hit):
-                    raise BrokerError(f"Registriran strežnik '{registered_server}' ni na seznamu dovoljenih (registeredServers.patterns).")
+                    raise BrokerError(f"Registered server '{registered_server}' is not on the allowed list (registeredServers.patterns).")
                 if database and not cf.allow_set_database:
-                    raise BrokerError("Menjava baze je v config.json onemogočena (allowSetDatabase=false).")
+                    raise BrokerError("Changing the database is disabled in config.json (allowSetDatabase=false).")
                 if trust_server_certificate is not None and not cf.allow_trust_cert:
-                    raise BrokerError("Prepis 'trust server certificate' ni dovoljen (registeredServers.allowTrustCertificate=false v config.json). Uporabnik ga lahko trajno nastavi v lastnostih registriranega strežnika v SSMS.")
-                await editor_guard(inst, code, note, name, "odpreti nov tab z")
+                    raise BrokerError("Overriding 'trust server certificate' is not allowed (registeredServers.allowTrustCertificate=false in config.json). The user can set it permanently in the registered server's properties in SSMS.")
+                await editor_guard(inst, code, note, name, "open a new tab with")
                 return await broker.call(inst, "new_tab", {"name": name, "database": database, "code": code, "registeredServer": registered_server, "trustServerCertificate": trust_server_certificate}, timeout=90)
             if database and not broker.cfg.allow_set_database:
-                raise BrokerError("Menjava baze je v config.json onemogočena (allowSetDatabase=false).")
-            await editor_guard(inst, code, note, name, "odpreti nov tab z")
+                raise BrokerError("Changing the database is disabled in config.json (allowSetDatabase=false).")
+            await editor_guard(inst, code, note, name, "open a new tab with")
             return await broker.call(inst, "new_tab", {"name": name, "database": database, "code": code})
 
     @mcp.tool()
     async def list_registered_servers(ctx: Context, instance: str | None = None) -> dict:
-        """Seznam registriranih strežnikov iz SSMS (Registered Servers): ime, pot skupine, strežnik, način prijave, uporabnik. Gesla se ne vrnejo. Filtriran po registeredServers.patterns."""
+        """List registered servers from SSMS (Registered Servers): name, group path, server, authentication mode, user. Passwords are not returned. Filtered by registeredServers.patterns."""
         async with broker.command(ctx, "list_registered_servers", instance=instance) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -205,7 +205,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def get_modal_state(ctx: Context, instance: str | None = None) -> dict:
-        """Preveri, ali je v SSMS odprto modalno okno (napaka povezave, pogovor za shranjevanje ipd.): vrne naslov, besedilo in gumbe. Ob odprtem oknu broker ne pošilja akcij (execute, new_tab, set_code …)."""
+        """Check whether SSMS has a modal window open (connection error, save prompt, etc.): returns the title, text and buttons. While a window is open, the broker does not send actions (execute, new_tab, set_code ...)."""
         async with broker.command(ctx, "get_modal_state", instance=instance) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -215,7 +215,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def get_execution_options(ctx: Context, tab: str | None = None, instance: str | None = None) -> dict:
-        """Stanje možnosti taba: actualPlan (Include Actual Execution Plan) in clientStatistics (Include Client Statistics)."""
+        """State of the tab options: actualPlan (Include Actual Execution Plan) and clientStatistics (Include Client Statistics)."""
         async with broker.command(ctx, "get_execution_options", instance=instance, tab=tab) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -223,7 +223,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def set_execution_options(ctx: Context, tab: str, actual_plan: bool | None = None, client_statistics: bool | None = None, instance: str | None = None) -> dict:
-        """Vklopi/izklopi Include Actual Execution Plan in/ali Include Client Statistics za tab (velja za naslednje izvedbe; ne izvede ničesar)."""
+        """Turn Include Actual Execution Plan and/or Include Client Statistics on or off for a tab (applies to subsequent executions; executes nothing)."""
         async with broker.command(ctx, "set_execution_options", instance=instance, tab=tab, actual_plan=actual_plan, client_statistics=client_statistics) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -231,7 +231,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def get_plan(ctx: Context, tab: str | None = None, instance: str | None = None) -> dict:
-        """Prebere izvedbeni načrt (XML, kot .sqlplan) iz zavihka Execution plan zadnje izvedbe/ocene; deluje, če je bil načrt ustvarjen."""
+        """Read the execution plan (XML, like .sqlplan) from the Execution plan tab of the last execution/estimate; works only if a plan was generated."""
         async with broker.command(ctx, "get_plan", instance=instance, tab=tab) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -241,7 +241,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def get_client_statistics(ctx: Context, tab: str | None = None, instance: str | None = None) -> dict:
-        """Prebere zavihek Client Statistics (mreže s številkami zadnjih izvedb), če je bila možnost vključena pri izvedbi."""
+        """Read the Client Statistics tab (grids with numbers from recent executions), if the option was enabled during execution."""
         async with broker.command(ctx, "get_client_statistics", instance=instance, tab=tab) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -251,7 +251,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def estimated_plan(ctx: Context, tab: str, code: str | None = None, instance: str | None = None) -> dict:
-        """Ocenjen izvedbeni načrt (Display Estimated Execution Plan): poizvedba se NE izvede. Če je podan 'code', se najprej zapiše v tab. Vrne XML načrta."""
+        """Estimated execution plan (Display Estimated Execution Plan): the query is NOT executed. If 'code' is given, it is written to the tab first. Returns the plan XML."""
         async with broker.command(ctx, "estimated_plan", instance=instance, tab=tab, code=code) as note:
             cf = broker.cfg
             inst = reg.resolve(instance)
@@ -262,9 +262,9 @@ def build_server(broker: Broker) -> FastMCP:
                 dg = check_destructive(use)
                 if not dg.ok:
                     note["decision"] = "blocked-destructive"
-                    raise BrokerError(f"Zavrnjeno (destruktivni ukaz): {dg.reason}")
+                    raise BrokerError(f"Rejected (destructive command): {dg.reason}")
             if code is not None and code != cur:
-                await editor_guard(inst, code, note, tab, "zapisati")
+                await editor_guard(inst, code, note, tab, "write")
                 await broker.call(inst, "set_code", {"tab": tab, "code": code})
             r = await broker.call(inst, "estimated_plan", {"tab": tab, "expectedCode": use, "timeoutMs": 60000}, timeout=75)
             r["plans"] = _cap_plans((r or {}).get("plans", []), cf.max_result_chars)
@@ -272,30 +272,30 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def close_tab(ctx: Context, tab: str, discard_changes: bool = False, instance: str | None = None) -> dict:
-        """Zapre tab. Tab z neshranjenimi spremembami se zapre samo z discard_changes=true (vsebina se izgubi!). Tab, ki se izvaja, se ne zapre."""
+        """Close a tab. A tab with unsaved changes is closed only with discard_changes=true (the content is lost!). A tab that is executing is not closed."""
         async with broker.command(ctx, "close_tab", instance=instance, tab=tab, discard_changes=discard_changes) as note:
             if not broker.cfg.allow_close_tabs:
-                raise BrokerError("Zapiranje tabov je v config.json onemogočeno (safety.allowCloseTabs=false).")
+                raise BrokerError("Closing tabs is disabled in config.json (safety.allowCloseTabs=false).")
             inst = reg.resolve(instance)
             note["instance"] = inst.id
             return await broker.call(inst, "close_tab", {"tab": tab, "discard": discard_changes}, timeout=30)
 
     @mcp.tool()
     async def save_tab(ctx: Context, tab: str, path: str | None = None, overwrite: bool = False, instance: str | None = None) -> dict:
-        """Shrani tab v .sql datoteko na računalniku s SSMS. Pot mora biti v mapi iz config.json (files.allowedDirs). Brez 'path' shrani v že povezano datoteko taba."""
+        """Save a tab to a .sql file on the SSMS machine. The path must be inside a directory from config.json (files.allowedDirs). Without 'path', saves to the tab's already associated file."""
         async with broker.command(ctx, "save_tab", instance=instance, tab=tab, path=path, overwrite=overwrite) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
             if path:
                 p = check_path(broker.cfg, path, must_exist=False)
                 if p.exists() and not overwrite:
-                    raise BrokerError(f"Datoteka že obstaja: {p}. Za prepis podaj overwrite=true.")
+                    raise BrokerError(f"File already exists: {p}. Pass overwrite=true to overwrite it.")
                 path = str(p)
             return await broker.call(inst, "save_tab", {"tab": tab, "path": path})
 
     @mcp.tool()
     async def open_file(ctx: Context, path: str, name: str | None = None, instance: str | None = None) -> dict:
-        """Naloži vsebino .sql datoteke (v mapi iz files.allowedDirs) v nov tab s povezavo aktivnega taba. Tab ni vezan na datoteko; za shranjevanje uporabi save_tab."""
+        """Load the contents of a .sql file (inside a directory from files.allowedDirs) into a new tab with the connection of the active tab. The tab is not bound to the file; use save_tab to save."""
         async with broker.command(ctx, "open_file", instance=instance, path=path, name=name) as note:
             cf = broker.cfg
             inst = reg.resolve(instance)
@@ -303,23 +303,23 @@ def build_server(broker: Broker) -> FastMCP:
             p = check_path(cf, path, must_exist=True)
             code = read_text(p, cf.files_max_bytes)
             note["chars"] = len(code)
-            await editor_guard(inst, code, note, name or p.name, "odpreti datoteko z")
+            await editor_guard(inst, code, note, name or p.name, "open the file with")
             return await broker.call(inst, "new_tab", {"name": name or p.name, "code": code})
 
     @mcp.tool()
     async def dismiss_modal(ctx: Context, instance: str | None = None) -> dict:
-        """Zapre (prekliče) odprta modalna okna SSMS z ukazom Close (npr. zataknjen pogovor za povezavo). Naše potrditveno okno (ask) se ne zapre. Zahteva safety.allowDismissModal=true v config.json."""
+        """Close (cancel) open SSMS modal windows with the Close command (e.g. a stuck connection dialog). Our own confirmation window (ask) is not closed. Requires safety.allowDismissModal=true in config.json."""
         async with broker.command(ctx, "dismiss_modal", instance=instance) as note:
             if not broker.cfg.allow_dismiss_modal:
                 note["decision"] = "blocked"
-                raise BrokerError("Zapiranje modalnih oken je onemogočeno (safety.allowDismissModal=false v config.json).")
+                raise BrokerError("Closing modal windows is disabled (safety.allowDismissModal=false in config.json).")
             inst = reg.resolve(instance)
             note["instance"] = inst.id
             m = await broker.call(inst, "get_modal")
             titles = [w["title"] for w in (m or {}).get("windows", []) if not w.get("ours") and w.get("title")]
             note["windows"] = titles
             if not (m or {}).get("modal") or not titles:
-                return {"dismissed": [], "note": "ni modalnega okna"}
+                return {"dismissed": [], "note": "no modal window"}
             closed = await asyncio.to_thread(launcher.close_owned_windows, inst.pid, titles)
             await asyncio.sleep(1)
             m2 = await broker.call(inst, "get_modal")
@@ -327,7 +327,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def rename_tab(ctx: Context, name: str, tab: str | None = None, instance: str | None = None) -> dict:
-        """Preimenuje tab (prikazano ime v naslovu taba)."""
+        """Rename a tab (the display name in the tab title)."""
         async with broker.command(ctx, "rename_tab", instance=instance, tab=tab, name=name) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -335,7 +335,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def get_code(ctx: Context, tab: str | None = None, instance: str | None = None) -> dict:
-        """Prebere kodo iz taba (aktivnega, če 'tab' ni podan)."""
+        """Read the code from a tab (the active one if 'tab' is not given)."""
         async with broker.command(ctx, "get_code", instance=instance, tab=tab) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -343,25 +343,25 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def set_code(ctx: Context, tab: str, code: str, instance: str | None = None) -> dict:
-        """Zamenja vso kodo v tabu. Tab je obvezen, da ne prepišeš uporabnikovega dela po pomoti."""
+        """Replace all code in a tab. The tab is required so that you do not overwrite the user's work by mistake."""
         async with broker.command(ctx, "set_code", instance=instance, tab=tab, code=code) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
-            await editor_guard(inst, code, note, tab, "zamenjati vsebino taba z")
+            await editor_guard(inst, code, note, tab, "replace the tab content with")
             return await broker.call(inst, "set_code", {"tab": tab, "code": code})
 
     @mcp.tool()
     async def append_code(ctx: Context, tab: str, code: str, instance: str | None = None) -> dict:
-        """Doda kodo na konec taba."""
+        """Append code to the end of a tab."""
         async with broker.command(ctx, "append_code", instance=instance, tab=tab, code=code) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
-            await editor_guard(inst, code, note, tab, "dodati v tab")
+            await editor_guard(inst, code, note, tab, "append to the tab")
             return await broker.call(inst, "append_code", {"tab": tab, "code": code})
 
     @mcp.tool()
     async def get_connection(ctx: Context, tab: str | None = None, instance: str | None = None) -> dict:
-        """Povezava taba: strežnik, trenutna baza, login, spid, verzija strežnika, ali se izvaja poizvedba."""
+        """Tab connection: server, current database, login, spid, server version, whether a query is executing."""
         async with broker.command(ctx, "get_connection", instance=instance, tab=tab) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -369,13 +369,13 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def set_database(ctx: Context, database: str, tab: str | None = None, instance: str | None = None) -> dict:
-        """Zamenja trenutno bazo taba (kot USE)."""
+        """Change the tab's current database (like USE)."""
         async with broker.command(ctx, "set_database", instance=instance, tab=tab, database=database) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
             if not broker.cfg.allow_set_database:
                 note["decision"] = "blocked"
-                raise BrokerError("Menjava baze je v config.json onemogočena (allowSetDatabase=false).")
+                raise BrokerError("Changing the database is disabled in config.json (allowSetDatabase=false).")
             return await broker.call(inst, "set_database", {"tab": tab, "database": database})
 
     @mcp.tool()
@@ -389,14 +389,14 @@ def build_server(broker: Broker) -> FastMCP:
         include_plan: bool = False,
         include_client_statistics: bool = False,
     ) -> dict:
-        """Izvede poizvedbo v tabu in vrne rezultate. Če je podan 'code', ga najprej zapiše v tab (prepiše vsebino!), sicer izvede trenutno vsebino taba.
-        Deluje glede na način v config.json: off = zavrnjeno, readonly = samo branje, full = vse.
-        include_plan = vključi dejanski izvedbeni načrt (XML, .sqlplan), include_client_statistics = vključi Client Statistics; nastavitvi se po izvedbi vrneta."""
+        """Execute a query in a tab and return the results. If 'code' is given, it is written to the tab first (overwriting its content!); otherwise the tab's current content is executed.
+        Behavior depends on the mode in config.json: off = rejected, readonly = read-only, full = everything.
+        include_plan = include the actual execution plan (XML, .sqlplan), include_client_statistics = include Client Statistics; both options are restored after execution."""
         async with broker.command(ctx, "execute", instance=instance, tab=tab, code=code, wait_seconds=wait_seconds, max_rows=max_rows, include_plan=include_plan, include_client_statistics=include_client_statistics) as note:
             cf = broker.cfg
             if cf.never_execute:
                 note["decision"] = "blocked-never"
-                raise BrokerError("Izvajanje (F5) je trdo onemogočeno (safety.neverExecute=true); uporabnik ga lahko spremeni samo v config.json.")
+                raise BrokerError("Execution (F5) is hard-disabled (safety.neverExecute=true); the user can change it only in config.json.")
             inst = reg.resolve(instance)
             note["instance"] = inst.id
             conn = await broker.call(inst, "get_connection", {"tab": tab})
@@ -405,10 +405,10 @@ def build_server(broker: Broker) -> FastMCP:
             note.update(mode=mode, modeSource=why, tab=tab_id, server=conn.get("server"), database=conn.get("database"))
             if cf.never_execute:
                 note["decision"] = "blocked-never"
-                raise BrokerError("Izvajanje (F5) je trdo onemogočeno (safety.neverExecute=true); uporabnik ga lahko spremeni samo v config.json.")
+                raise BrokerError("Execution (F5) is hard-disabled (safety.neverExecute=true); the user can change it only in config.json.")
             if mode == "off":
                 note["decision"] = "blocked-off"
-                raise BrokerError(f"Izvajanje je izklopljeno ({why}). Uporabnik ga lahko vklopi v config.json.")
+                raise BrokerError(f"Execution is turned off ({why}). The user can turn it on in config.json.")
             provided = code is not None
             if not provided:
                 code = (await broker.call(inst, "get_code", {"tab": tab_id})).get("code", "")
@@ -417,19 +417,19 @@ def build_server(broker: Broker) -> FastMCP:
                 if not g.ok:
                     note["decision"] = "blocked-readonly"
                     note["reason"] = g.reason
-                    raise BrokerError(f"Zavrnjeno (način readonly, {why}): {g.reason}")
+                    raise BrokerError(f"Rejected (readonly mode, {why}): {g.reason}")
             if cf.block_destructive:
                 dg = check_destructive(code)
                 if not dg.ok:
                     note["decision"] = "blocked-destructive"
                     note["reason"] = dg.reason
-                    raise BrokerError(f"Zavrnjeno (destruktivni ukaz): {dg.reason}")
+                    raise BrokerError(f"Rejected (destructive command): {dg.reason}")
             note["decision"] = "allowed"
             wrote = False
             if provided:
                 cur = (await broker.call(inst, "get_code", {"tab": tab_id})).get("code", "")
                 if cur != code:
-                    await editor_guard(inst, code, note, tab_id, "zapisati in izvesti")
+                    await editor_guard(inst, code, note, tab_id, "write and execute")
                     await broker.call(inst, "set_code", {"tab": tab_id, "code": code})
                     wrote = True
             note["wroteCode"] = wrote
@@ -460,7 +460,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def get_results(ctx: Context, tab: str | None = None, instance: str | None = None, max_rows: int | None = None) -> dict:
-        """Prebere rezultate zadnje izvedene poizvedbe iz grida taba (vsi result seti) in sporočila (Messages)."""
+        """Read the results of the last executed query from the tab's grid (all result sets) and the messages (Messages)."""
         async with broker.command(ctx, "get_results", instance=instance, tab=tab, max_rows=max_rows) as note:
             cf = broker.cfg
             inst = reg.resolve(instance)
@@ -472,7 +472,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def cancel_execute(ctx: Context, tab: str | None = None, instance: str | None = None) -> dict:
-        """Prekliče poizvedbo, ki se izvaja v tabu."""
+        """Cancel the query that is executing in a tab."""
         async with broker.command(ctx, "cancel_execute", instance=instance, tab=tab) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -480,7 +480,7 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def set_window_title(ctx: Context, title: str, instance: str | None = None) -> dict:
-        """Nastavi ime glavnega okna SSMS (za razlikovanje oken v opravilni vrstici). Prazen niz odstrani ime."""
+        """Set the name of the main SSMS window (to tell windows apart in the taskbar). An empty string removes the name."""
         async with broker.command(ctx, "set_window_title", instance=instance, title=title) as note:
             inst = reg.resolve(instance)
             note["instance"] = inst.id
@@ -491,13 +491,13 @@ def build_server(broker: Broker) -> FastMCP:
 
     @mcp.tool()
     async def stop_ssms(ctx: Context, instance: str, discard_changes: bool = False, force: bool = False, wait_seconds: float = 30) -> dict:
-        """Zapre okno SSMS (samo instanco, povezano z brokerjem). Lepo zapiranje: neshranjeni tabi zahtevajo discard_changes=true; njihova koda se pred tem
-        shrani v varnostno kopijo (mapa logs\\tab-backups), tabi se zaprejo brez shranjevanja. force=true na koncu prisilno konča proces, če se okno ne zapre."""
+        """Close an SSMS window (only an instance connected to the broker). Graceful close: unsaved tabs require discard_changes=true; their code is first
+        saved to a backup (folder logs\\tab-backups), then the tabs are closed without saving. force=true finally kills the process if the window does not close."""
         async with broker.command(ctx, "stop_ssms", instance=instance, discard_changes=discard_changes, force=force) as note:
             cf = broker.cfg
             if not cf.allow_stop_ssms:
                 note["decision"] = "blocked"
-                raise BrokerError("Zapiranje SSMS je v config.json onemogočeno (ssms.allowStop=false).")
+                raise BrokerError("Stopping SSMS is disabled in config.json (ssms.allowStop=false).")
             inst = reg.resolve(instance)
             note["instance"] = inst.id
             pid = inst.pid
@@ -507,7 +507,7 @@ def build_server(broker: Broker) -> FastMCP:
             if dirty:
                 if not discard_changes:
                     note["decision"] = "blocked-dirty"
-                    raise BrokerError("Neshranjeni tabi: " + ", ".join(t["name"] for t in dirty) + ". Shrani jih (save_tab) ali podaj discard_changes=true (koda se shrani v varnostno kopijo).")
+                    raise BrokerError("Unsaved tabs: " + ", ".join(t["name"] for t in dirty) + ". Save them (save_tab) or pass discard_changes=true (the code is saved to a backup).")
                 bdir = cf.log_dir / "tab-backups" / f"{time.strftime('%Y%m%d-%H%M%S')}-pid{pid}"
                 bdir.mkdir(parents=True, exist_ok=True)
                 for i, t in enumerate(dirty):
@@ -521,10 +521,10 @@ def build_server(broker: Broker) -> FastMCP:
                     try:
                         await broker.call(inst, "close_tab", {"tab": t["id"], "discard": True}, timeout=30)
                     except BrokerError as e:
-                        if "Neznana metoda" in str(e) or force:  # stara razširitev brez close_tab ali neuspešno zapiranje: odloči force
+                        if "Unknown method" in str(e) or force:  # old extension without close_tab, or closing failed: force decides
                             note["closeTabUnsupported"] = True
                             break
-                        raise BrokerError(f"Tab '{t['name']}' se ni zaprl ({e}); SSMS ni bil zaprt, varnostne kopije: {backed}") from e
+                        raise BrokerError(f"Tab '{t['name']}' did not close ({e}); SSMS was not closed, backups: {backed}") from e
             note["decision"] = "stopping"
             await asyncio.to_thread(launcher.close_pid, pid, False)
             deadline = time.time() + wait_seconds
@@ -533,7 +533,7 @@ def build_server(broker: Broker) -> FastMCP:
             forced = False
             if await asyncio.to_thread(launcher.pid_alive, pid):
                 if not force:
-                    raise BrokerError("SSMS se ni zaprl v danem času (morda čaka na pogovorno okno; glej get_modal_state). Z force=true ga prisilno končam.")
+                    raise BrokerError("SSMS did not close in the given time (it may be waiting on a dialog; see get_modal_state). With force=true it will be killed.")
                 await asyncio.to_thread(launcher.close_pid, pid, True)
                 forced = True
                 await asyncio.sleep(1)
@@ -549,13 +549,13 @@ def build_server(broker: Broker) -> FastMCP:
         file: str | None = None,
         wait_seconds: float | None = None,
     ) -> dict:
-        """Zažene novo okno SSMS (v seji uporabnika) in počaka, da se poveže z brokerjem. Neobvezno: strežnik/baza (Windows avtentikacija), .sql datoteka, ime okna (label).
-        Brez parametrov odpre prazen SSMS. Vrne podatke o novi instanci; njen 'id' uporabi kot 'instance' v drugih orodjih."""
+        """Start a new SSMS window (in the user's session) and wait for it to connect to the broker. Optional: server/database (Windows authentication), .sql file, window name (label).
+        With no parameters it opens an empty SSMS. Returns details of the new instance; use its 'id' as 'instance' in other tools."""
         async with broker.command(ctx, "start_ssms", server=server, database=database, label=label, windows_auth=windows_auth, file=file, wait_seconds=wait_seconds) as note:
             cf = broker.cfg
             if len(reg.instances) >= cf.max_ssms_instances:
                 note["decision"] = "blocked-max"
-                raise BrokerError(f"Doseženo največje število povezanih SSMS ({cf.max_ssms_instances}); zapri kakšnega ali povečaj ssms.maxInstances.")
+                raise BrokerError(f"Maximum number of connected SSMS instances reached ({cf.max_ssms_instances}); close one or increase ssms.maxInstances.")
             before = set(reg.instances)
             try:
                 proc, args = launcher.launch(cf, server, database, label, windows_auth, file)
@@ -574,10 +574,10 @@ def build_server(broker: Broker) -> FastMCP:
                     new = cand[0]
                     break
                 if proc.poll() not in (None, 0):
-                    raise BrokerError(f"SSMS se je predčasno končal (koda {proc.returncode}).")
+                    raise BrokerError(f"SSMS exited prematurely (code {proc.returncode}).")
                 await asyncio.sleep(0.5)
             if new is None:
-                raise BrokerError(f"SSMS (pid {proc.pid}) se ni povezal z brokerjem v {int(deadline - time.time()) + int(wait_seconds or cf.start_timeout)} s; je VSIX nameščen? Okno je morda vseeno odprto.")
+                raise BrokerError(f"SSMS (pid {proc.pid}) did not connect to the broker within {int(deadline - time.time()) + int(wait_seconds or cf.start_timeout)} s; is the VSIX installed? The window may still be open.")
             note["instance"] = new.id
             if label and not new.label:
                 try:

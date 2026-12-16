@@ -1,8 +1,8 @@
 ﻿<#
-.SYNOPSIS  Zgradi namestitveni paket release\out\McpSsms-<verzija>.zip + SHA256SUMS.txt.
+.SYNOPSIS  Builds the installation package release\out\McpSsms-<version>.zip + SHA256SUMS.txt.
 .DESCRIPTION
-  Različica brokerja je v broker\mcp_ssms_broker\__init__.py (__version__). VSIX vzame iz vsix\out\SsmsMcp.vsix (po vsix\build.ps1) ali dist\SsmsMcp.vsix
-  ali -Vsix. Paket: broker\ (brez .venv, logs, .env, config.json), install\, dist\SsmsMcp.vsix, INSTALL.md, README.md.
+  The broker version is in broker\mcp_ssms_broker\__init__.py (__version__). The VSIX is taken from vsix\out\SsmsMcp.vsix (after vsix\build.ps1), dist\SsmsMcp.vsix
+  or -Vsix. Package: broker\ (without .venv, logs, .env, config.json), install\, dist\SsmsMcp.vsix, INSTALL.md, README.md.
 .NOTES     *16.12.26
 #>
 [CmdletBinding()]
@@ -11,19 +11,19 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $ver = (Select-String -Path "$repo\broker\mcp_ssms_broker\__init__.py" -Pattern '__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
 if (-not $Vsix) { $Vsix = @("$repo\vsix\out\SsmsMcp.vsix", "$repo\dist\SsmsMcp.vsix") | Where-Object { Test-Path $_ } | Select-Object -First 1 }
-if (-not $Vsix -or -not (Test-Path $Vsix)) { throw 'SsmsMcp.vsix ni najden: zgradi ga z vsix\build.ps1 (računalnik s SSMS 22) ali podaj -Vsix.' }
+if (-not $Vsix -or -not (Test-Path $Vsix)) { throw 'SsmsMcp.vsix not found: build it with vsix\build.ps1 (on a machine with SSMS 22) or pass -Vsix.' }
 
-# samostojni .exe (PyInstaller; potrebuje broker\.venv z nameščenimi odvisnostmi)
+# standalone .exe (PyInstaller; needs broker\.venv with the dependencies installed)
 $exe = $null
 if (-not $SkipExe) {
   $vp = "$repo\broker\.venv\Scripts\python.exe"
-  if (-not (Test-Path $vp)) { throw 'broker\.venv ne obstaja (ali uporabi -SkipExe).' }
-  & $vp -m pip install -q pyinstaller; if ($LASTEXITCODE) { throw 'pip install pyinstaller ni uspel' }
+  if (-not (Test-Path $vp)) { throw 'broker\.venv does not exist (or use -SkipExe).' }
+  & $vp -m pip install -q pyinstaller; if ($LASTEXITCODE) { throw 'pip install pyinstaller failed' }
   $bd = Join-Path ([IO.Path]::GetTempPath()) "mcpssms-pyi-$ver"; if (Test-Path $bd) { Remove-Item $bd -Recurse -Force }
   Push-Location "$repo\broker"
   try { & $vp -m PyInstaller --noconfirm --onefile --windowed --name mcp-ssms-broker --distpath "$bd\dist" --workpath "$bd\work" --specpath $bd --copy-metadata mcp --collect-submodules uvicorn --collect-submodules mcp.server --collect-submodules mcp.shared --collect-submodules mcp.types --hidden-import pystray._win32 --hidden-import mcp_ssms_broker.tools run_broker.py } finally { Pop-Location }
   $exe = "$bd\dist\mcp-ssms-broker.exe"
-  if (-not (Test-Path $exe)) { throw 'PyInstaller ni ustvaril exe.' }
+  if (-not (Test-Path $exe)) { throw 'PyInstaller did not produce the exe.' }
 }
 
 $out = Join-Path $PSScriptRoot 'out'; $stage = Join-Path $out "stage\McpSsms-$ver"
@@ -45,5 +45,5 @@ $sums = @("$h  McpSsms-$ver.zip", "$vh  SsmsMcp.vsix")
 if ($exe) { Copy-Item $exe "$out\mcp-ssms-broker.exe"; $sums += "$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())  mcp-ssms-broker.exe" }
 Set-Content "$out\SHA256SUMS.txt" $sums -Encoding ASCII
 Copy-Item $Vsix "$out\SsmsMcp.vsix"
-"Paket: $zip"
+"Package: $zip"
 Get-Content "$out\SHA256SUMS.txt"

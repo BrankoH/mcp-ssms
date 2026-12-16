@@ -1,4 +1,4 @@
-﻿// Registered Servers: seznam in odpiranje novega taba, povezanega na registriran strežnik. Gesla ostanejo v SSMS (se ne vrnejo in ne logirajo).
+﻿// Registered Servers: listing and opening a new tab connected to a registered server. Passwords stay in SSMS (never returned or logged).
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -21,10 +21,10 @@ namespace McpSsms
         static object Store()
         {
             var t = Ssms.Find("Microsoft.SqlServer.Management.RegisteredServers.RegisteredServersStore");
-            if (t == null) throw new InvalidOperationException("RegisteredServersStore ni na voljo v tej verziji SSMS.");
+            if (t == null) throw new InvalidOperationException("RegisteredServersStore is not available in this SSMS version.");
             var p = t.GetProperty("LocalFileStore", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             var s = p != null ? p.GetValue(null) : t.GetMethod("get_LocalFileStore", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).Invoke(null, null);
-            if (s == null) throw new InvalidOperationException("Lokalni store registriranih strežnikov je prazen.");
+            if (s == null) throw new InvalidOperationException("The local registered servers store is empty.");
             return s;
         }
 
@@ -60,7 +60,7 @@ namespace McpSsms
         {
             var acc = new List<RegServer>();
             var store = Store();
-            // Database Engine korenska skupina: store.ServerGroups -> "Database Engine Server Group" (ime je lokalizirano) -> ostalo
+            // Database Engine root group: store.ServerGroups -> "Database Engine Server Group" (name is localized) -> the rest
             foreach (var g in Items(Ssms.Get(store, "ServerGroups")))
             {
                 var st = Ssms.S(Ssms.Get(g, "ServerType"));
@@ -87,19 +87,19 @@ namespace McpSsms
             var m = all.Where(r => string.Equals(r.Path, key, StringComparison.OrdinalIgnoreCase)).ToList();
             if (m.Count == 0) m = all.Where(r => string.Equals(r.Name, key, StringComparison.OrdinalIgnoreCase)).ToList();
             if (m.Count == 0) m = all.Where(r => string.Equals(r.ServerName, key, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (m.Count == 0) throw new ArgumentException("Registriran strežnik '" + key + "' ne obstaja (poglej list_registered_servers).");
-            if (m.Count > 1) throw new ArgumentException("Ime '" + key + "' ni enolično: " + string.Join(", ", m.Select(x => x.Path)) + ". Podaj pot skupina\\ime.");
+            if (m.Count == 0) throw new ArgumentException("Registered server '" + key + "' does not exist (see list_registered_servers).");
+            if (m.Count > 1) throw new ArgumentException("Name '" + key + "' is ambiguous: " + string.Join(", ", m.Select(x => x.Path)) + ". Provide the path group\\name.");
             return m[0];
         }
 
-        // Ustvari povezan prazen query tab (kliči na UI niti). Geslo gre samo v SSMS.
+        // Creates a connected blank query tab (call on the UI thread). The password goes only to SSMS.
         public static void OpenQuery(RegServer r, string database, bool? trustCert)
         {
-            if (r.Auth == 1 && !r.HasPassword) throw new InvalidOperationException("Registriran strežnik '" + r.Path + "' uporablja SQL prijavo brez shranjenega gesla; SSMS bi zahteval vnos gesla.");
+            if (r.Auth == 1 && !r.HasPassword) throw new InvalidOperationException("Registered server '" + r.Path + "' uses SQL login without a saved password; SSMS would prompt for a password.");
             var uiT = Ssms.Find("Microsoft.SqlServer.Management.Smo.RegSvrEnum.UIConnectionInfo");
             var sfT = Ssms.Find("Microsoft.SqlServer.Management.UI.VSIntegration.Editors.ScriptFactory");
             var stT = Ssms.Find("Microsoft.SqlServer.Management.UI.VSIntegration.Editors.ScriptType");
-            if (uiT == null || sfT == null || stT == null) throw new InvalidOperationException("API za odpiranje povezanega taba ni najden.");
+            if (uiT == null || sfT == null || stT == null) throw new InvalidOperationException("API for opening a connected tab was not found.");
             var cs = Ssms.S(Ssms.Get(r.Obj, "ConnectionString")) ?? "";
             var b = new DbConnectionStringBuilder { ConnectionString = cs };
             object v;

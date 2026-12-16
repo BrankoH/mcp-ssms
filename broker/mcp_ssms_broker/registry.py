@@ -1,4 +1,4 @@
-"""Povezani SSMS (VSIX) odjemalci prek named pipe + klici metod nanje."""
+"""Connected SSMS (VSIX) clients over a named pipe + method calls to them."""
 from __future__ import annotations
 
 import asyncio
@@ -15,7 +15,7 @@ PROTOCOL = 1
 
 
 class BrokerError(Exception):
-    """Napaka, ki se vrne MCP odjemalcu kot besedilo napake orodja."""
+    """Error returned to the MCP client as the tool error text."""
 
 
 class Instance:
@@ -43,7 +43,7 @@ class Instance:
 
 
 class PipeConnection:
-    """Ena povezava z VSIX: NDJSON okvirji, zahteve/odgovori po `id`."""
+    """Ena povezava z VSIX: NDJSON frames, requests/responses matched by `id`."""
 
     def __init__(self, registry: "Registry", transport: Any):
         self.registry = registry
@@ -54,7 +54,7 @@ class PipeConnection:
         self._pending: dict[int, asyncio.Future] = {}
         self.closed = False
 
-    # --- sprejem
+    # --- receiving
     def feed(self, data: bytes) -> None:
         self._buf += data
         while b"\n" in self._buf:
@@ -64,19 +64,19 @@ class PipeConnection:
                 try:
                     self._on_message(json.loads(line.decode("utf-8")))
                 except Exception as e:  # noqa: BLE001
-                    log.warning("neveljaven okvir iz VSIX: %s (%r)", e, line[:200])
+                    log.warning("invalid frame from VSIX: %s (%r)", e, line[:200])
 
     def _on_message(self, m: dict) -> None:
         t = m.get("type")
         if t == "hello":
             if int(m.get("protocol", 0)) != PROTOCOL:
-                self.send({"type": "error", "message": f"Nepodprta različica protokola {m.get('protocol')}, pričakujem {PROTOCOL}"})
+                self.send({"type": "error", "message": f"Unsupported protocol version {m.get('protocol')}, expected {PROTOCOL}"})
                 self.close()
                 return
             key = self.registry.pipe_key
             if key is not None and not keys_equal(str(m.get("key", "")), key):
-                log.warning("Pipe: zavrnjen hello brez veljavnega ključa (pid=%s). Je razširitev posodobljena in je pipe.key berljiv?", m.get("pid"))
-                self.send({"type": "error", "message": "Neveljaven ključ za pipe (auth)."})
+                log.warning("Pipe: rejected hello without a valid key (pid=%s). Is the extension up to date and is pipe.key readable?", m.get("pid"))
+                self.send({"type": "error", "message": "Invalid pipe key (auth)."})
                 self.close()
                 return
             self.instance = Instance(self, m)
@@ -94,16 +94,16 @@ class PipeConnection:
             if self.instance and m.get("name") == "title":
                 self.instance.title = str(m.get("data", ""))
         else:
-            log.debug("neznan okvir: %s", m)
+            log.debug("unknown frame: %s", m)
 
-    # --- pošiljanje
+    # --- sending
     def send(self, obj: dict) -> None:
         if not self.closed:
             self.transport.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
 
     async def call(self, method: str, params: dict | None, timeout: float) -> Any:
         if self.closed:
-            raise BrokerError("Povezava s SSMS je prekinjena.")
+            raise BrokerError("Connection to SSMS was lost.")
         rid = next(self._ids)
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[rid] = fut
@@ -112,7 +112,7 @@ class PipeConnection:
             return await asyncio.wait_for(fut, timeout)
         except asyncio.TimeoutError:
             self._pending.pop(rid, None)
-            raise BrokerError(f"SSMS ni odgovoril na '{method}' v {timeout:g} s.") from None
+            raise BrokerError(f"SSMS did not respond to '{method}' within {timeout:g} s.") from None
 
     def close(self) -> None:
         if not self.closed:
@@ -126,7 +126,7 @@ class PipeConnection:
     def _fail_pending(self) -> None:
         for fut in self._pending.values():
             if not fut.done():
-                fut.set_exception(BrokerError("Povezava s SSMS je prekinjena."))
+                fut.set_exception(BrokerError("Connection to SSMS was lost."))
         self._pending.clear()
 
     def lost(self) -> None:
@@ -156,21 +156,21 @@ class PipeProtocol(asyncio.Protocol):
 class Registry:
     def __init__(self):
         self.instances: dict[str, Instance] = {}
-        self.listeners: list = []  # klici ob spremembi (tray)
-        self.pipe_key: str | None = None  # None = brez preverjanja (pipeKey=false)
+        self.listeners: list = []  # change callbacks (tray)
+        self.pipe_key: str | None = None  # None = no verification (pipeKey=false)
 
     def _add(self, inst: Instance) -> None:
         old = self.instances.get(inst.id)
         if old:
             old.conn.close()
         self.instances[inst.id] = inst
-        log.info("SSMS povezan: pid=%s verzija=%s naslov=%r", inst.id, inst.ssms_version, inst.title)
+        log.info("SSMS connected: pid=%s version=%s title=%r", inst.id, inst.ssms_version, inst.title)
         self._changed()
 
     def _remove(self, inst: Instance) -> None:
         if self.instances.get(inst.id) is inst:
             del self.instances[inst.id]
-            log.info("SSMS odklopljen: pid=%s", inst.id)
+            log.info("SSMS disconnected: pid=%s", inst.id)
             self._changed()
 
     def _changed(self) -> None:
@@ -183,11 +183,11 @@ class Registry:
     def resolve(self, instance: str | None) -> Instance:
         items = list(self.instances.values())
         if not items:
-            raise BrokerError("Noben SSMS ni povezan z brokerjem (je razširitev nameščena in SSMS zagnan?).")
+            raise BrokerError("No SSMS is connected to the broker (is the extension installed and SSMS running?).")
         if instance is None or str(instance).strip() == "":
             if len(items) == 1:
                 return items[0]
-            raise BrokerError("Povezanih je več SSMS, podaj parameter 'instance'. Možnosti: " + "; ".join(f"{i.id} [{i.label or i.title}]" for i in items))
+            raise BrokerError("Multiple SSMS instances are connected, specify the 'instance' parameter. Options: " + "; ".join(f"{i.id} [{i.label or i.title}]" for i in items))
         key = str(instance).strip().lower()
         exact = [i for i in items if i.id == key or (i.label and i.label.lower() == key)]
         if len(exact) == 1:
@@ -195,4 +195,4 @@ class Registry:
         part = [i for i in items if key in i.title.lower() or (i.label and key in i.label.lower())]
         if len(part) == 1:
             return part[0]
-        raise BrokerError(f"Instance '{instance}' ni najden ali ni enoličen. Povezani: " + "; ".join(f"{i.id} [{i.label or i.title}]" for i in items))
+        raise BrokerError(f"Instance '{instance}' was not found or is not unique. Connected: " + "; ".join(f"{i.id} [{i.label or i.title}]" for i in items))

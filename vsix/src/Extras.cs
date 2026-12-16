@@ -1,4 +1,4 @@
-﻿// Dodatne operacije: izvedbeni načrt, client statistics, zapiranje in shranjevanje tabov.
+﻿// Additional operations: execution plan, client statistics, closing and saving tabs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -38,7 +38,7 @@ namespace McpSsms
         }
         static bool B(object o, string n) { return Ssms.TryGet(() => (bool)Ssms.Get(o, n), false); }
 
-        // ---- možnosti izvajanja (Include Actual Execution Plan / Client Statistics) ----
+        // ---- execution options (Include Actual Execution Plan / Client Statistics) ----
         public static Dictionary<string, object> GetOptions(Tab t)
         {
             return new Dictionary<string, object> { { "actualPlan", B(t.Sc, "IsWithShowPlan") }, { "clientStatistics", B(t.Sc, "IsWithClientStatistics") } };
@@ -50,7 +50,7 @@ namespace McpSsms
             return GetOptions(t);
         }
 
-        // ---- izvedbeni načrt ----
+        // ---- execution plan ----
         public static List<object> PlanXmls(Tab t)
         {
             var list = new List<Control>(); FindAll(Root(t), "ShowPlanControl", list, 0);
@@ -69,8 +69,8 @@ namespace McpSsms
 
         public static void StartEstimatedPlan(Tab t, string expectedCode)
         {
-            if (!Ssms.Connected(t)) throw new InvalidOperationException("Tab ni povezan s strežnikom.");
-            if (expectedCode != null && Ssms.GetCode(t) != expectedCode) throw new InvalidOperationException("Koda v tabu se je spremenila od preverjanja.");
+            if (!Ssms.Connected(t)) throw new InvalidOperationException("Tab is not connected to a server.");
+            if (expectedCode != null && Ssms.GetCode(t) != expectedCode) throw new InvalidOperationException("The code in the tab has changed since it was reviewed.");
             Ssms.Call(t.Sc, "OnShowEstimatedPlan", t.Sc, EventArgs.Empty);
         }
 
@@ -95,7 +95,7 @@ namespace McpSsms
         static Dictionary<string, object> ReadGrid(Control g)
         {
             var st = Ssms.Get(g, "GridStorage"); var d = new Dictionary<string, object>();
-            if (st == null) { d["error"] = "brez GridStorage"; return d; }
+            if (st == null) { d["error"] = "no GridStorage"; return d; }
             long rows = Ssms.TryGet(() => Convert.ToInt64(Ssms.Call(st, "NumRows")), 0L);
             int cols = Ssms.TryGet(() => Convert.ToInt32(Ssms.Get(g, "ColumnsNumber")), 0);
             if (cols <= 0) cols = Ssms.TryGet(() => Convert.ToInt32(Ssms.Get(st, "TotalNumberOfColumns")), 0);
@@ -105,7 +105,7 @@ namespace McpSsms
             for (long r = 0; r < Math.Min(rows, 500L); r++)
             {
                 var row = new object[cols];
-                for (int c = 0; c < cols; c++) { try { row[c] = Ssms.S(Ssms.Call(st, "GetCellDataAsString", r, c)); } catch (Exception e) { row[c] = "<napaka: " + e.GetBaseException().Message + ">"; } }
+                for (int c = 0; c < cols; c++) { try { row[c] = Ssms.S(Ssms.Call(st, "GetCellDataAsString", r, c)); } catch (Exception e) { row[c] = "<error: " + e.GetBaseException().Message + ">"; } }
                 data.Add(row);
             }
             d["headers"] = headers; d["rows"] = data; d["rowCount"] = rows;
@@ -113,7 +113,7 @@ namespace McpSsms
         }
         public static bool InClientStats(Control c) { for (var p = c; p != null; p = p.Parent) if (IsType(p, "ClientStatistics")) return true; return false; }
 
-        // ---- zapiranje in shranjevanje ----
+        // ---- closing and saving ----
         public static bool IsDirty(Tab t) { return Ssms.TryGet(() => !(bool)((dynamic)t.Window).Document.Saved, false); }
         public static string DocPath(Tab t) { return Ssms.TryGet(() => (string)((dynamic)t.Window).Document.FullName, null); }
 
@@ -121,8 +121,8 @@ namespace McpSsms
 
         public static void CloseStart(Tab t, bool discard)
         {
-            if (Ssms.Executing(t)) throw new InvalidOperationException("Tab se izvaja; najprej cancel_execute.");
-            if (IsDirty(t) && !discard) throw new InvalidOperationException("Tab ima neshranjene spremembe. Shrani ga (save_tab) ali podaj discard_changes=true.");
+            if (Ssms.Executing(t)) throw new InvalidOperationException("Tab is executing; call cancel_execute first.");
+            if (IsDirty(t) && !discard) throw new InvalidOperationException("Tab has unsaved changes. Save it (save_tab) or pass discard_changes=true.");
             var w = t.Window; CloseError = null;
             Ui.Post(() =>
             {
@@ -142,7 +142,7 @@ namespace McpSsms
             if (!string.IsNullOrEmpty(path)) { doc.Save(path); return (string)doc.FullName; }
             var cur = DocPath(t);
             if (string.IsNullOrEmpty(cur) || !System.IO.Path.IsPathRooted(cur) || cur.StartsWith(System.IO.Path.GetTempPath(), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Tab še nima datoteke; podaj 'path'.");
+                throw new InvalidOperationException("Tab has no file yet; provide 'path'.");
             doc.Save(); return (string)doc.FullName;
         }
     }

@@ -1,4 +1,4 @@
-// Zaznava odprtega modalnega okna v SSMS (npr. napaka povezave, potrditev, shranjevanje). Teče na delovni niti, brez UI niti.
+// Detects an open modal window in SSMS (e.g. connection error, confirmation, save). Runs on a worker thread, not the UI thread.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -23,7 +23,7 @@ namespace McpSsms
         static string Text(IntPtr h) { var sb = new StringBuilder(1024); GetWindowText(h, sb, sb.Capacity); return sb.ToString(); }
         static string Cls(IntPtr h) { var sb = new StringBuilder(256); GetClassName(h, sb, sb.Capacity); return sb.ToString(); }
 
-        // Stanje: modal = glavno okno SSMS je onemogočeno (to velja za modalne pogovore); seznam odprtih oken procesa z besedilom in gumbi.
+        // State: modal = the SSMS main window is disabled (true for modal dialogs); list of the process's open windows with their text and buttons.
         public static Dictionary<string, object> State()
         {
             var pid = (uint)Process.GetCurrentProcess().Id;
@@ -55,7 +55,7 @@ namespace McpSsms
             return new Dictionary<string, object> { { "modal", modal }, { "windows", list } };
         }
 
-        // Kratek opis za sporočila o napakah; null, če ni modalnega okna (naše potrditveno okno se ne šteje).
+        // Short description for error messages; null if there is no modal window (our own confirmation window does not count).
         public static string Describe()
         {
             try

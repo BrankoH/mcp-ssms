@@ -1,4 +1,4 @@
-"""Ikona v opravilni vrstici (zraven ure): povezani SSMS, nastavitev execute, zadnji ukaz, hitri ukazi."""
+"""Tray icon (next to the clock): connected SSMS, execute setting, last command, quick actions."""
 from __future__ import annotations
 
 import asyncio
@@ -40,11 +40,11 @@ class Tray:
         self._sig = None
         self._stop = threading.Event()
 
-    # --- vsebina
+    # --- content
     def _tooltip(self, s: dict) -> str:
         t = f"MCP SSMS · SSMS: {len(s['instances'])} · execute: {s['execute']}"
         if s["rules"]:
-            t += f" (+{len(s['rules'])} pravil)"
+            t += f" (+{len(s['rules'])} rules)"
         return t[:127]
 
     def _items(self):
@@ -53,35 +53,35 @@ class Tray:
         yield M(f"MCP SSMS broker · {s['listen']}", None, enabled=False)
         yield M(f"HTTP: {s['http']}", None, enabled=False)
         yield I.SEPARATOR
-        yield M(f"Povezani SSMS: {len(s['instances'])}", None, enabled=False)
+        yield M(f"Connected SSMS: {len(s['instances'])}", None, enabled=False)
         for i in s["instances"]:
             name = i["label"] or i["title"] or f"pid {i['pid']}"
-            where = f"{i['activeDatabase']}@{i['activeServer']}" if i.get("activeDatabase") else "brez povezave"
+            where = f"{i['activeDatabase']}@{i['activeServer']}" if i.get("activeDatabase") else "not connected"
             iid = i["id"]
-            yield M(f"{name[:40]} · pid {i['pid']} · {where}"[:90], I(M("Ime okna …", self._title_action(iid))))
+            yield M(f"{name[:40]} · pid {i['pid']} · {where}"[:90], I(M("Window name ...", self._title_action(iid))))
         yield I.SEPARATOR
         yield M(f"Execute: {s['execute']}", None, enabled=False)
         for r in s["rules"]:
             yield M(f"   {r['server']} / {r['database']} → {r['execute']}", None, enabled=False)
         if s["configError"]:
-            yield M(f"config.json napaka: {s['configError']}"[:90], None, enabled=False)
+            yield M(f"config.json error: {s['configError']}"[:90], None, enabled=False)
         if s["last"]:
             l = s["last"]
-            yield M(f"Zadnji ukaz: {l.get('tool')} {'✓' if l.get('ok') else '✗'} ({l.get('client') or '-'}) {str(l.get('ts', ''))[11:19]}"[:90], None, enabled=False)
+            yield M(f"Last command: {l.get('tool')} {'✓' if l.get('ok') else '✗'} ({l.get('client') or '-'}) {str(l.get('ts', ''))[11:19]}"[:90], None, enabled=False)
         yield I.SEPARATOR
-        yield M("Kopiraj podatke za povezavo", self._copy_menu())
-        yield M("Zamenjaj žeton (stari preneha veljati)", lambda *_: self._rotate_token())
-        yield M("Zaženi nov SSMS", lambda *_: self._start_ssms())
-        yield M("Odpri config.json", lambda *_: os.startfile(self.broker.store.path))  # noqa: S606
-        yield M("Odpri dnevnik ukazov", lambda *_: os.startfile(self.broker.audit.path))  # noqa: S606
-        yield M("Odpri mapo z dnevniki", lambda *_: os.startfile(self.broker.audit.dir))  # noqa: S606
-        yield M("Ponovno preberi config.json", lambda *_: (self.broker.store.get(), self._refresh(force=True)))
+        yield M("Copy connection details", self._copy_menu())
+        yield M("Rotate token", lambda *_: self._rotate_token())
+        yield M("Start new SSMS", lambda *_: self._start_ssms())
+        yield M("Open config.json", lambda *_: os.startfile(self.broker.store.path))  # noqa: S606
+        yield M("Open command log", lambda *_: os.startfile(self.broker.audit.path))  # noqa: S606
+        yield M("Open logs folder", lambda *_: os.startfile(self.broker.audit.dir))  # noqa: S606
+        yield M("Reload config.json", lambda *_: (self.broker.store.get(), self._refresh(force=True)))
         yield I.SEPARATOR
-        yield M("Preveri posodobitve", lambda *_: threading.Thread(target=self._check_update, daemon=True).start())
-        yield M("O programu …", lambda *_: threading.Thread(target=lambda: about_mod.show_dialog(about_mod.text(about_mod.about(self.broker))), daemon=True).start())
-        yield M("Izhod", lambda *_: self._exit())
+        yield M("Check for updates", lambda *_: threading.Thread(target=self._check_update, daemon=True).start())
+        yield M("About ...", lambda *_: threading.Thread(target=lambda: about_mod.show_dialog(about_mod.text(about_mod.about(self.broker))), daemon=True).start())
+        yield M("Exit", lambda *_: self._exit())
 
-    # --- dejanja
+    # --- actions
     def _copy_menu(self) -> "pystray.Menu":
         M, I = pystray.MenuItem, pystray.Menu
         c = self.broker.cfg
@@ -90,10 +90,10 @@ class Tray:
         for ip in ips:
             items.append(M(f"URL: http://{ip}:{c.port}/mcp", self._copy_action(f"http://{ip}:{c.port}/mcp", "URL")))
         for ip in ips:
-            items.append(M(f"IP in port: {ip}:{c.port}", self._copy_action(f"{ip}:{c.port}", "IP in port")))
+            items.append(M(f"IP and port: {ip}:{c.port}", self._copy_action(f"{ip}:{c.port}", "IP and port")))
         items.append(I.SEPARATOR)
-        items.append(M("Žeton (Bearer token)", self._copy_action(lambda: self.broker.tokens.get(), "Žeton")))
-        items.append(M("Vse za AI agenta (URL + žeton + ukaz)", self._copy_action(lambda: connect_info.agent_text(c.host, c.port, self.broker.tokens.get()), "Podatki za AI agenta")))
+        items.append(M("Token (Bearer token)", self._copy_action(lambda: self.broker.tokens.get(), "Token")))
+        items.append(M("Everything for the AI agent (URL + token + command)", self._copy_action(lambda: connect_info.agent_text(c.host, c.port, self.broker.tokens.get()), "AI agent details")))
         return I(*items)
 
     def _check_update(self) -> None:
@@ -101,9 +101,9 @@ class Tray:
         if r.get("error"):
             msg = r["error"]
         elif r.get("updateAvailable"):
-            msg = f"Na voljo je {r['latest']} (nameščeno {r['current']}). Posodobitev: install\\Update-McpSsms.ps1"
+            msg = f"{r['latest']} is available (installed {r['current']}). Update: install\\Update-McpSsms.ps1"
         else:
-            msg = f"Nameščena je zadnja različica ({r['current']})."
+            msg = f"You have the latest version ({r['current']})."
         try:
             self.icon.notify(msg, "MCP SSMS broker")
         except Exception:  # noqa: BLE001
@@ -112,17 +112,17 @@ class Tray:
     def _rotate_token(self) -> None:
         try:
             self.broker.tokens.rotate()
-            self.icon.notify("Žeton zamenjan. Stari odjemalci so zavrnjeni; novega kopirajte v meniju 'Kopiraj podatke za povezavo'.", "MCP SSMS broker")
+            self.icon.notify("Token rotated. Old clients are rejected; copy the new one from the 'Copy connection details' menu.", "MCP SSMS broker")
         except Exception as e:  # noqa: BLE001
-            log.warning("zamenjava žetona: %s", e)
-            self.icon.notify(f"Zamenjava žetona ni uspela: {e}", "MCP SSMS broker")
+            log.warning("token rotation: %s", e)
+            self.icon.notify(f"Token rotation failed: {e}", "MCP SSMS broker")
 
     def _copy_action(self, value, what: str):
         def go(icon, item):
             text = value() if callable(value) else value
             ok = bool(text) and connect_info.set_clipboard(text)
             try:
-                self.icon.notify(f"{what} kopirano v odložišče." if ok else f"{what}: kopiranje ni uspelo.", "MCP SSMS broker")
+                self.icon.notify(f"{what} copied to the clipboard." if ok else f"{what}: copy failed.", "MCP SSMS broker")
             except Exception:  # noqa: BLE001
                 pass
         return go
@@ -150,7 +150,7 @@ class Tray:
         try:
             launcher.launch(self.broker.cfg)
         except Exception as e:  # noqa: BLE001
-            log.warning("zagon SSMS: %s", e)
+            log.warning("starting SSMS: %s", e)
 
     def _exit(self) -> None:
         self._stop.set()
@@ -159,10 +159,10 @@ class Tray:
 
     def _refresh(self, force: bool = False) -> None:
         s = self.broker.snapshot()
-        sig = (len(s["instances"]), s["execute"], s["http"].startswith("posluša"), tuple((i["label"], i["activeDatabase"]) for i in s["instances"]), str(s["last"] and s["last"].get("ts")), s["configError"], len(s["rules"]))
+        sig = (len(s["instances"]), s["execute"], s["http"].startswith("listening"), tuple((i["label"], i["activeDatabase"]) for i in s["instances"]), str(s["last"] and s["last"].get("ts")), s["configError"], len(s["rules"]))
         if force or sig != self._sig:
             self._sig = sig
-            self.icon.icon = make_icon(len(s["instances"]), s["execute"], s["http"].startswith("posluša"))
+            self.icon.icon = make_icon(len(s["instances"]), s["execute"], s["http"].startswith("listening"))
             self.icon.title = self._tooltip(s)
             self.icon.update_menu()
 
@@ -172,9 +172,9 @@ class Tray:
                 self.broker.store.get()
                 self._refresh()
             except Exception:  # noqa: BLE001
-                log.exception("osvežitev tray")
+                log.exception("tray refresh")
 
     def run(self) -> None:
-        """Blokira (glavna nit) do izhoda."""
+        """Blocks (main thread) until exit."""
         threading.Thread(target=self._loop, daemon=True).start()
         self.icon.run()

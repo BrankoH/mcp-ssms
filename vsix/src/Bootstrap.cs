@@ -1,4 +1,4 @@
-﻿// Vstopne točke: MEF poslušalec besedilnih pogledov (registrira poglede, zažene Host) in AsyncPackage (samodejni zagon ob zagonu SSMS).
+﻿// Entry points: MEF text view listener (registers views, starts Host) and AsyncPackage (auto-start when SSMS launches).
 using System;
 using System.ComponentModel.Composition;
 using System.Runtime.InteropServices;
@@ -9,7 +9,7 @@ using Microsoft.VisualStudio.Text.Editor;
 using Microsoft.VisualStudio.Utilities;
 using Task = System.Threading.Tasks.Task;
 
-[assembly: System.Reflection.AssemblyVersion("0.3.11.0")]
+[assembly: System.Reflection.AssemblyVersion("0.3.12.0")]
 
 namespace McpSsms
 {

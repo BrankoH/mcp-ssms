@@ -1,4 +1,4 @@
-﻿// Pomočniki za SSMS 22: UI nit, zavihki (okvir -> SqlScriptEditorControl + ITextBuffer), povezava, grid. Večinoma refleksija (brez trdih referenc na interne tipe).
+﻿// Helpers for SSMS 22: UI thread, tabs (frame -> SqlScriptEditorControl + ITextBuffer), connection, grid. Mostly reflection (no hard references to internal types).
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -31,15 +31,15 @@ namespace McpSsms
         static Dispatcher D { get { var a = System.Windows.Application.Current; return (a != null ? a.Dispatcher : null) ?? Captured; } }
         public static T Run<T>(Func<T> f)
         {
-            var d = D; if (d == null) throw new InvalidOperationException("UI nit SSMS še ni na voljo.");
+            var d = D; if (d == null) throw new InvalidOperationException("The SSMS UI thread is not available yet.");
             if (d.CheckAccess()) return f();
             return (T)d.Invoke(f, DispatcherPriority.Normal);
         }
         public static void Run(Action a) { Run<object>(() => { a(); return null; }); }
-        public static void Post(Action a) { var d = D; if (d == null) throw new InvalidOperationException("UI nit SSMS še ni na voljo."); d.BeginInvoke(a, DispatcherPriority.Normal); }
+        public static void Post(Action a) { var d = D; if (d == null) throw new InvalidOperationException("The SSMS UI thread is not available yet."); d.BeginInvoke(a, DispatcherPriority.Normal); }
     }
 
-    /// <summary>Šibki register besedilnih pogledov (kodni pogled SQL + pogled Messages), da najdemo izbiro in sporočila za posamezen tab.</summary>
+    /// <summary>Weak registry of text views (SQL code view + Messages view), used to find the selection and messages of a given tab.</summary>
     internal static class Views
     {
         static readonly List<WeakReference<IWpfTextView>> All = new List<WeakReference<IWpfTextView>>();
@@ -87,7 +87,7 @@ namespace McpSsms
     {
         const BindingFlags F = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-        // ---- refleksija ----
+        // ---- reflection ----
         public static object Get(object o, string n)
         {
             if (o == null) return null;
@@ -116,7 +116,7 @@ namespace McpSsms
         public static T TryGet<T>(Func<T> f, T def) { try { return f(); } catch { return def; } }
         public static Type Find(string n) { foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) { try { var t = a.GetType(n); if (t != null) return t; } catch { } } return null; }
 
-        // ---- osnovno ----
+        // ---- basics ----
         public static string SsmsVersion()
         {
             try { var fi = FileVersionInfo.GetVersionInfo(Process.GetCurrentProcess().MainModule.FileName); return fi.ProductVersion ?? fi.FileVersion; } catch { return ""; }
@@ -138,7 +138,7 @@ namespace McpSsms
             return _adapters;
         }
 
-        // ---- zavihki (kliči na UI niti) ----
+        // ---- tabs (call on the UI thread) ----
         public static List<Tab> Tabs()
         {
             var res = new List<Tab>();
@@ -166,7 +166,7 @@ namespace McpSsms
                     string want; if (Names.TryGetValue(tab.Id, out want) && TabName(tab) != want) { try { SetOwnerCaption(tab, want); tab.Caption = S(w.Caption); } catch { } }
                     res.Add(tab);
                 }
-                catch (Exception e) { Log.Write("Tabs: preskočen okvir: " + e.GetBaseException().Message); }
+                catch (Exception e) { Log.Write("Tabs: skipped frame: " + e.GetBaseException().Message); }
             }
             return res;
         }
@@ -181,21 +181,21 @@ namespace McpSsms
 
         public static Tab Resolve(List<Tab> tabs, string spec)
         {
-            if (tabs.Count == 0) throw new InvalidOperationException("V SSMS ni odprtega poizvedbenega taba.");
+            if (tabs.Count == 0) throw new InvalidOperationException("No query tab is open in SSMS.");
             if (string.IsNullOrEmpty(spec))
             {
                 var am = ActiveMoniker(); var a = tabs.FirstOrDefault(t => t.Moniker == am);
-                if (a == null) throw new InvalidOperationException("Ni aktivnega poizvedbenega taba; podaj 'tab'.");
+                if (a == null) throw new InvalidOperationException("No active query tab; provide 'tab'.");
                 return a;
             }
             var hit = tabs.FirstOrDefault(t => string.Equals(t.Id, spec, StringComparison.OrdinalIgnoreCase))
                    ?? tabs.FirstOrDefault(t => string.Equals(TabName(t), spec, StringComparison.OrdinalIgnoreCase))
                    ?? tabs.FirstOrDefault(t => (t.Caption ?? "").StartsWith(spec, StringComparison.OrdinalIgnoreCase));
-            if (hit == null) throw new InvalidOperationException("Tab '" + spec + "' ne obstaja. Odprti: " + string.Join(", ", tabs.Select(t => TabName(t) + " [" + t.Id + "]")));
+            if (hit == null) throw new InvalidOperationException("Tab '" + spec + "' does not exist. Open tabs: " + string.Join(", ", tabs.Select(t => TabName(t) + " [" + t.Id + "]")));
             return hit;
         }
 
-        // ---- povezava ----
+        // ---- connection ----
         static object Conn(Tab t) { return Get(t.Sc, "m_connection"); }
         public static string Database(Tab t) { return S(Get(Conn(t), "Database")); }
         public static bool Executing(Tab t) { return TryGet(() => (bool)Get(t.Sc, "IsExecuting"), false); }
@@ -218,32 +218,32 @@ namespace McpSsms
             return d;
         }
 
-        // ---- koda ----
+        // ---- code ----
         public static string GetCode(Tab t) { return t.Buf != null ? t.Buf.CurrentSnapshot.GetText() : S(Call(t.Sc, "GetEditorText")); }
         public static int SetCode(Tab t, string code, bool append)
         {
-            if (t.Buf == null) throw new InvalidOperationException("Urejevalnik taba ni dostopen.");
+            if (t.Buf == null) throw new InvalidOperationException("The tab editor is not accessible.");
             using (var e = t.Buf.CreateEdit())
             {
                 var len = t.Buf.CurrentSnapshot.Length;
                 if (append) e.Insert(len, code); else e.Replace(0, len, code);
-                e.Apply(); if (e.Canceled) throw new InvalidOperationException("SSMS je zavrnil spremembo kode (tab je morda samo za branje).");
+                e.Apply(); if (e.Canceled) throw new InvalidOperationException("SSMS rejected the code change (the tab may be read-only).");
             }
             return t.Buf.CurrentSnapshot.Length;
         }
 
-        // ---- izvedba ----
+        // ---- execution ----
         public static void StartExecute(Tab t, string expected)
         {
-            if (!Connected(t)) throw new InvalidOperationException("Tab ni povezan s strežnikom.");
-            if (Executing(t)) throw new InvalidOperationException("Tab že izvaja poizvedbo.");
-            if (expected != null && GetCode(t) != expected) throw new InvalidOperationException("Koda v tabu se je spremenila od preverjanja; izvedba preklicana.");
+            if (!Connected(t)) throw new InvalidOperationException("Tab is not connected to a server.");
+            if (Executing(t)) throw new InvalidOperationException("Tab is already executing a query.");
+            if (expected != null && GetCode(t) != expected) throw new InvalidOperationException("The code in the tab has changed since it was reviewed; execution cancelled.");
             foreach (var v in Views.For(t.Sc)) { try { if (v.TextBuffer.ContentType.TypeName == "SQL" && !v.Selection.IsEmpty) v.Selection.Clear(); } catch { } }
             Call(t.Sc, "OnExecScript", t.Sc, EventArgs.Empty);
         }
         public static void Cancel(Tab t)
         {
-            if (Has(t.Sc, "DoCancelExec")) Call(t.Sc, "DoCancelExec"); else if (Has(t.Sc, "SyncCancelExecution")) Call(t.Sc, "SyncCancelExecution"); else throw new MissingMethodException("preklic izvedbe");
+            if (Has(t.Sc, "DoCancelExec")) Call(t.Sc, "DoCancelExec"); else if (Has(t.Sc, "SyncCancelExecution")) Call(t.Sc, "SyncCancelExecution"); else throw new MissingMethodException("cancel execution");
         }
         public static void SetDatabase(Tab t, string db) { Call(t.Sc, "ChangeDatabaseConnection", db); }
 
@@ -262,7 +262,7 @@ namespace McpSsms
         public static void NewQueryCommand() { ((dynamic)Dte()).ExecuteCommand("File.NewQuery"); }
         public static void Activate(Tab t) { ((dynamic)t.Window).Activate(); }
 
-        // ---- rezultati ----
+        // ---- results ----
         static void Walk(Control c, List<Control> g, int d)
         {
             if (c == null || d > 30) return;
@@ -288,7 +288,7 @@ namespace McpSsms
                 for (long r = 0; r < n; r++)
                 {
                     var row = new object[total - 1];
-                    for (int c = 1; c < total; c++) { try { row[c - 1] = (bool)Call(st, "IsCellDataNull", r, c) ? null : (string)Call(st, "GetCellDataAsString", r, c); } catch (Exception e) { row[c - 1] = "<napaka: " + e.GetBaseException().Message + ">"; } }
+                    for (int c = 1; c < total; c++) { try { row[c - 1] = (bool)Call(st, "IsCellDataNull", r, c) ? null : (string)Call(st, "GetCellDataAsString", r, c); } catch (Exception e) { row[c - 1] = "<error: " + e.GetBaseException().Message + ">"; } }
                     data.Add(row);
                 }
                 sets.Add(new Dictionary<string, object> { { "columns", cols }, { "rows", data }, { "rowCount", rows }, { "truncated", rows > n } });
@@ -337,20 +337,20 @@ namespace McpSsms
                 if (b != null) return b.CurrentSnapshot.GetText();
                 foreach (Control ch in p.Controls) { b = BufferIn(ch, 0, seen, log); if (b != null) return b.CurrentSnapshot.GetText(); }
             }
-            diag = "tekstovnih strani=" + pages.Count + " " + log; return null;
+            diag = "text pages=" + pages.Count + " " + log; return null;
         }
 
         static void Tree(Control c, System.Text.StringBuilder sb, int d)
         {
             if (c == null || d > 7) return;
-            sb.Append(new string(' ', d * 2)).Append(c.GetType().Name).Append(' ').Append(c.Width).Append('x').Append(c.Height).Append(c.Visible ? "" : " (skrit)").Append('\n');
+            sb.Append(new string(' ', d * 2)).Append(c.GetType().Name).Append(' ').Append(c.Width).Append('x').Append(c.Height).Append(c.Visible ? "" : " (hidden)").Append('\n');
             foreach (Control ch in c.Controls) Tree(ch, sb, d + 1);
         }
         static string Diag(Tab t, Control root)
         {
             var sb = new System.Text.StringBuilder();
             sb.Append("m_sqlResultsControl=").Append(root == null ? "null" : root.GetType().FullName).Append('\n');
-            try { sb.Append("IsExecuting=").Append(Executing(t)).Append(" pogledov=").Append(Views.For(t.Sc).Count).Append('\n'); foreach (var v in Views.For(t.Sc)) sb.Append(" pogled ").Append(v.TextBuffer.ContentType.TypeName).Append(" len=").Append(v.TextBuffer.CurrentSnapshot.Length).Append('\n'); } catch (Exception e) { sb.Append(e.Message).Append('\n'); }
+            try { sb.Append("IsExecuting=").Append(Executing(t)).Append(" views=").Append(Views.For(t.Sc).Count).Append('\n'); foreach (var v in Views.For(t.Sc)) sb.Append(" view ").Append(v.TextBuffer.ContentType.TypeName).Append(" len=").Append(v.TextBuffer.CurrentSnapshot.Length).Append('\n'); } catch (Exception e) { sb.Append(e.Message).Append('\n'); }
             Tree(root, sb, 0);
             sb.Append("--- sc:\n"); Tree(t.Sc, sb, 0);
             return sb.ToString();

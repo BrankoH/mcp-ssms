@@ -1,4 +1,4 @@
-﻿// Dnevnik VSIX odjemalca: %LOCALAPPDATA%\McpSsms\vsix-<pid>.log (se okrni pri 2 MB).
+﻿// VSIX client log: %LOCALAPPDATA%\McpSsms\vsix-<pid>.log (truncated at 2 MB).
 using System;
 using System.Diagnostics;
 using System.IO;

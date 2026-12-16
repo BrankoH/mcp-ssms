@@ -1,4 +1,4 @@
-﻿// Potrditveno okno v SSMS (npr. "AI želi vpisati destruktivno kodo, dovolim?"). Samodejno se zapre po timeoutu = zavrnitev.
+﻿// Confirmation dialog in SSMS (e.g. "AI wants to write destructive code, allow?"). Closes automatically on timeout = rejection.
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -27,7 +27,7 @@ namespace McpSsms
             });
             var approved = code == IDYES;
             var timedOut = code == MB_TIMEDOUT;
-            Log.Write("confirm: " + (approved ? "DA" : timedOut ? "timeout" : "NE") + " (" + title + ")");
+            Log.Write("confirm: " + (approved ? "YES" : timedOut ? "timeout" : "NO") + " (" + title + ")");
             return new Dictionary<string, object> { { "approved", approved }, { "timedOut", timedOut } };
         }
     }

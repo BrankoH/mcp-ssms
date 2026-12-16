@@ -1,48 +1,48 @@
-﻿# Namestitev MCP SSMS na nov računalnik
+﻿# Installing MCP SSMS on a new machine
 
-Zahteve: Windows, SSMS 22, Python 3.10+ (na PATH ali `-Python`), uporabnik, ki dela v SSMS. Za gradnjo VSIX (samo če ga spreminjaš) še VS Build Tools 2022; za samo namestitev je v `dist\SsmsMcp.vsix` že zgrajen paket.
+Requirements: Windows, SSMS 22, Python 3.10+ (on PATH or via `-Python`), and a user who works in SSMS. To build the VSIX (only if you change it) you also need VS Build Tools 2022; for installation alone, a prebuilt package is already in `dist\SsmsMcp.vsix`.
 
-## 1. Kopiraj repozitorij
-Kopiraj mapo `mcp-ssms` (ali vsaj `broker\`, `install\`, `dist\`) na računalnik s SSMS. Brez `.env`, `logs\` in `config.json` s starega računalnika.
+## 1. Copy the repository
+Copy the `mcp-ssms` folder (or at least `broker\`, `install\`, `dist\`) to the machine with SSMS. Do not copy `.env`, `logs\` or `config.json` from the old machine.
 
 ## 2. Broker
-V PowerShellu kot uporabnik, ki dela v SSMS (za požarni zid zaženi kot skrbnik, ali ukaz zaženi posebej):
+In PowerShell, as the user who works in SSMS (for the firewall rule run as administrator, or run that command separately):
 ```powershell
-cd <mapa>\mcp-ssms\install
-.\Install-Broker.ps1 -AllowFrom 192.168.1.0/24     # omrežje/naslovi, ki smejo na broker
+cd <folder>\mcp-ssms\install
+.\Install-Broker.ps1 -AllowFrom 192.168.1.0/24     # network/addresses allowed to reach the broker
 ```
-Skript: ustvari `%USERPROFILE%\McpSsmsBroker` (kopija brokerja, `.venv`, `config.json`, `.env` z žetonom), registrira opravilo `McpSsmsBroker` (ob prijavi, interaktivna seja, brez skrbniških pravic), doda pravilo požarnega zidu (TCP 8765 samo iz `-AllowFrom`) in zažene broker. Brez interneta: `-WheelsDir <mapa z wheel datotekami>` (`pip download -r requirements.txt -d wheels --only-binary=:all: --platform win_amd64 --python-version <ver>`). Drug port: `-Port`.
+The script creates `%USERPROFILE%\McpSsmsBroker` (a copy of the broker, `.venv`, `config.json`, and `.env` with the token), registers the `McpSsmsBroker` task (at logon, interactive session, no administrator rights), adds a firewall rule (TCP 8765 only from `-AllowFrom`) and starts the broker. Without internet access: `-WheelsDir <folder with wheel files>` (`pip download -r requirements.txt -d wheels --only-binary=:all: --platform win_amd64 --python-version <ver>`). Different port: `-Port`.
 
-Privzeto je izvajanje `readonly`, varovali `blockDestructive` vklopljen, `destructiveInEditor` = `block`. Nastavitve: `config.json` (ikona v opravilni vrstici > Odpri config.json). Ponovni zagon ni potreben.
+By default execution is `readonly`, the `blockDestructive` safeguard is on, and `destructiveInEditor` is `block`. Settings live in `config.json` (tray icon > Open config.json). No restart is needed.
 
-## 3. Razširitev v SSMS
-SSMS zapri (skript ga ne zapira), nato:
+## 3. Extension in SSMS
+Close SSMS (the script does not close it), then:
 ```powershell
-.\Install-Vsix.ps1            # uporabi dist\SsmsMcp.vsix; -Vsix <pot> za drug paket; -Uninstall za odstranitev
+.\Install-Vsix.ps1            # uses dist\SsmsMcp.vsix; -Vsix <path> for another package; -Uninstall to remove
 ```
-Skript uporabi `VSIXInstaller.exe` iz mape SSMS. **VSIX ne odpiraj z dvoklikom**: `.vsix` je povezan z `VSLauncher.exe` (Visual Studio), ki ponudi napačne ciljne različice in izpiše opozorilo o nezdružljivosti. Po namestitvi zaženi SSMS; razširitev se sama poveže z brokerjem (poskus vsakih 5 s). Pri nadgradnji istega paketa ponovi korak.
+The script uses `VSIXInstaller.exe` from the SSMS folder. **Do not open the VSIX by double-clicking**: `.vsix` is associated with `VSLauncher.exe` (Visual Studio), which offers the wrong target versions and shows an incompatibility warning. After installation, start SSMS; the extension connects to the broker by itself (retrying every 5 s). To upgrade with the same package, repeat this step.
 
-## 4. Povezava AI agenta (drug računalnik v LANu)
-Ikona brokerja v opravilni vrstici > **Kopiraj podatke za povezavo**: URL (`http://IP:8765/mcp`), IP in port, žeton ali vse skupaj (URL, žeton, ukaz `claude mcp add …`) za lepljenje AI agentu. Brez ikone: `.\.venv\Scripts\python.exe -m mcp_ssms_broker --info [--show-token]`.
+## 4. Connecting an AI agent (another machine on the LAN)
+Broker tray icon > **Copy connection details**: the URL (`http://IP:8765/mcp`), IP and port, the token, or everything together (URL, token, `claude mcp add …` command) to paste into the AI agent. Without the tray icon: `.\.venv\Scripts\python.exe -m mcp_ssms_broker --info [--show-token]`.
 
-Žeton je geslo do brokerja: ne objavljaj ga in ga ne dodaj v git (`.env` je izključen; datoteko lahko bere samo uporabnik). Zamenjava (stari žeton takoj preneha veljati, ponovni zagon ni potreben): ikona v opravilni vrstici > **Zamenjaj žeton**, ali `.\.venv\Scripts\python.exe -m mcp_ssms_broker --rotate-token`. Nato novega kopiraj v AI agenta.
+The token is the password to the broker: do not publish it and do not add it to git (`.env` is excluded; only the user can read the file). To replace it (the old token stops working immediately, no restart needed): tray icon > **Rotate token**, or `.\.venv\Scripts\python.exe -m mcp_ssms_broker --rotate-token`. Then copy the new one into the AI agent.
 
-Dodatno je zaklenjena tudi lokalna povezava SSMS razširitev <-> broker: broker ustvari skupno skrivnost `%LOCALAPPDATA%\McpSsms\pipe.key`, razširitev jo pošlje ob prijavi, brez nje broker povezavo zavrne (`auth.pipeKey`, privzeto vklopljeno). Razširitev in broker morata teči pod istim uporabnikom Windows.
+The local connection between the SSMS extension and the broker is also locked: the broker creates a shared secret `%LOCALAPPDATA%\McpSsms\pipe.key`, the extension sends it at login, and without it the broker rejects the connection (`auth.pipeKey`, on by default). The extension and the broker must run under the same Windows user.
 
-## Preverjanje
-- Ikona v opravilni vrstici kaže število povezanih SSMS (rumena pika = broker teče, še brez SSMS).
-- Z drugega računalnika: odjemalec MCP > `list_instances` mora vrniti SSMS.
-- Dnevniki: `McpSsmsBroker\logs\broker.log`, revizija ukazov `commands.jsonl`; razširitev: `%LOCALAPPDATA%\McpSsms\vsix-<pid>.log`.
+## Verification
+- The tray icon shows the number of connected SSMS instances (yellow dot = broker is running, no SSMS yet).
+- From another machine: an MCP client > `list_instances` must return SSMS.
+- Logs: `McpSsmsBroker\logs\broker.log`, command audit `commands.jsonl`; extension: `%LOCALAPPDATA%\McpSsms\vsix-<pid>.log`.
 
-## Posodobitev
-Broker: ponovno zaženi `Install-Broker.ps1` (config in žeton ostaneta). Razširitev: `Install-Vsix.ps1` z novim paketom (SSMS zaprt). Gradnja VSIX: `vsix\build.ps1` (rezultat `vsix\out\SsmsMcp.vsix`, kopiraj v `dist\`).
+## Updating
+Broker: run `Install-Broker.ps1` again (config and token are kept). Extension: `Install-Vsix.ps1` with the new package (SSMS closed). VSIX build: `vsix\build.ps1` (result `vsix\out\SsmsMcp.vsix`, copy it to `dist\`).
 
-## Namestitev brez Pythona (.exe)
+## Installation without Python (.exe)
 
-Paket vsebuje `exe\mcp-ssms-broker.exe` (zgrajen s PyInstaller; isti exe je tudi samostojen prilog izdaje):
+The package contains `exe\mcp-ssms-broker.exe` (built with PyInstaller; the same exe is also a standalone release asset):
 
 ```powershell
 .\install\Install-Broker.ps1 -Exe -AllowFrom 192.168.1.0/24
 ```
 
-Exe se kopira v `%USERPROFILE%\McpSsmsBroker`, tam ležijo tudi `config.json`, `.env` in `logs\`. Opravilo ob prijavi zažene exe. `Update-McpSsms.ps1` sam ugotovi, da je nameščen exe, in ga nadgradi. Exe ni podpisan; SmartScreen ali protivirusni program lahko opozori, zato preveri SHA256 iz `SHA256SUMS.txt`.
+The exe is copied to `%USERPROFILE%\McpSsmsBroker`, which also holds `config.json`, `.env` and `logs\`. The logon task runs the exe. `Update-McpSsms.ps1` detects an installed exe on its own and upgrades it. The exe is not signed; SmartScreen or antivirus software may warn, so verify the SHA256 against `SHA256SUMS.txt`.

@@ -1,4 +1,4 @@
-"""Zaklepanje komunikacije: žeton za HTTP (Bearer, živo branje iz .env, zamenjava) in ključ za pipe proti VSIX."""
+"""Communication locking: HTTP token (Bearer, live-read from .env, rotation) and pipe key for the VSIX."""
 from __future__ import annotations
 
 import hmac
@@ -16,7 +16,7 @@ ENV_KEY = "MCP_SSMS_TOKEN"
 
 
 def _restrict(path: Path) -> None:
-    """Datoteko lahko bere samo trenutni uporabnik (Windows ACL); tiho preskoči, če ni mogoče."""
+    """Make the file readable only by the current user (Windows ACL); silently skipped if not possible."""
     try:
         user = os.environ.get("USERNAME")
         if user:
@@ -26,7 +26,7 @@ def _restrict(path: Path) -> None:
 
 
 class TokenStore:
-    """Žeton za HTTP. Okoljska spremenljivka ima prednost (statičen); sicer .env, ki se ob spremembi znova prebere (zamenjava brez ponovnega zagona)."""
+    """HTTP token. An environment variable takes precedence (static); otherwise .env, which is re-read when it changes (rotation without restart)."""
 
     def __init__(self, env_path: Path | None = None, fixed: str | None = None):
         self.env_path = env_path or (BASE_DIR / ".env")
@@ -59,18 +59,18 @@ class TokenStore:
         t = secrets.token_urlsafe(32)
         self.env_path.write_text(f"{ENV_KEY}={t}\n", encoding="utf-8")
         _restrict(self.env_path)
-        log.warning("Ustvarjen nov žeton v %s (ne dodajaj v git).", self.env_path)
+        log.warning("Created a new token in %s (do not commit to git).", self.env_path)
         return t
 
     def rotate(self) -> str:
-        """Nov žeton; stari takoj preneha veljati (tudi za že odprte MCP seje)."""
+        """New token; the old one stops working immediately (including for already open MCP sessions)."""
         if self._fixed:
-            raise RuntimeError(f"Žeton je podan z okoljsko spremenljivko {ENV_KEY}; zamenjava ni mogoča.")
+            raise RuntimeError(f"The token is set via the {ENV_KEY} environment variable; rotation is not possible.")
         t = secrets.token_urlsafe(32)
         self.env_path.write_text(f"{ENV_KEY}={t}\n", encoding="utf-8")
         _restrict(self.env_path)
         self._tok, self._mtime = t, self.env_path.stat().st_mtime
-        log.warning("Žeton zamenjan (stari ne velja več).")
+        log.warning("Token rotated (the old one is no longer valid).")
         return t
 
 
@@ -82,7 +82,7 @@ def pipe_key_path() -> Path:
 
 
 def load_or_create_pipe_key() -> str:
-    """Skrivnost za pipe (VSIX jo pošlje v hello): datoteka v %LOCALAPPDATA%\\McpSsms, berljiva samo za uporabnika."""
+    """Pipe secret (the VSIX sends it in hello): a file in %LOCALAPPDATA%\\McpSsms, readable only by the user."""
     p = pipe_key_path()
     if p.exists():
         k = p.read_text(encoding="utf-8-sig").strip()
@@ -92,7 +92,7 @@ def load_or_create_pipe_key() -> str:
     k = secrets.token_urlsafe(32)
     p.write_text(k, encoding="utf-8")
     _restrict(p)
-    log.info("Ustvarjen ključ za pipe: %s", p)
+    log.info("Created pipe key: %s", p)
     return k
 
 

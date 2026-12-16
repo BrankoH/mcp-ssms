@@ -1,8 +1,8 @@
-"""Najboljši-poskus preverjanje, da je SQL samo za branje (način `readonly`).
+"""Best-effort check that the SQL is read-only (`readonly` mode).
 
-OPOZORILO: to NI varnostna meja. Prava zaščita je SQL login z omejenimi pravicami.
-Pravila: komentarji in nizi se odstranijo; prepovedane ključne besede kjerkoli; EXEC samo za dovoljene
-sistemske procedure; vsak stavek se mora začeti z dovoljeno besedo.
+WARNING: this is NOT a security boundary. The real protection is a SQL login with limited permissions.
+Rules: comments and strings are stripped; forbidden keywords anywhere; EXEC only for allowed
+system procedures; every statement must start with an allowed word.
 """
 from __future__ import annotations
 
@@ -77,9 +77,9 @@ def _strip(sql: str) -> str:
 
 def check_readonly(sql: str, allow_procedures: tuple[str, ...] | list[str] = ()) -> GuardResult:
     if not sql or not sql.strip():
-        return GuardResult(False, "Prazna poizvedba.")
+        return GuardResult(False, "Empty query.")
     text = _strip(sql)
-    # razdeli na stavke po ';' in po vrsticah z GO
+    # split into statements by ';' and by lines with GO
     parts: list[str] = []
     for chunk in re.split(r"(?im)^\s*go(?:\s+\d+)?\s*$", text):
         parts.extend(p for p in chunk.split(";"))
@@ -93,32 +93,32 @@ def check_readonly(sql: str, allow_procedures: tuple[str, ...] | list[str] = ())
         if first not in FIRST_WORDS and not first.startswith("@") and not first.startswith("#") and first not in ("(",):
             if first == ")":
                 continue
-            return GuardResult(False, f"Stavek se začne z '{toks[0]}', ki v načinu readonly ni dovoljen.")
+            return GuardResult(False, f"Statement starts with '{toks[0]}', which is not allowed in readonly mode.")
         for w in words:
             if w in FORBIDDEN:
-                return GuardResult(False, f"Ključna beseda '{w.upper()}' ni dovoljena v načinu readonly.")
-        # EXEC: samo dovoljene procedure, brez dinamičnega SQL in EXECUTE AS
+                return GuardResult(False, f"Keyword '{w.upper()}' is not allowed in readonly mode.")
+        # EXEC: only allowed procedures, no dynamic SQL or EXECUTE AS
         for idx, w in enumerate(words):
             if w in ("exec", "execute"):
                 nxt = words[idx + 1] if idx + 1 < len(words) else ""
                 if nxt in ("as", "(", ""):
-                    return GuardResult(False, "EXEC z dinamičnim SQL ali EXECUTE AS ni dovoljen v načinu readonly.")
+                    return GuardResult(False, "EXEC with dynamic SQL or EXECUTE AS is not allowed in readonly mode.")
                 if nxt.startswith("@"):
-                    return GuardResult(False, "EXEC z vrnjeno vrednostjo/spremenljivko ni dovoljen v načinu readonly.")
-                # ime procedure (lahko schema.ime): vzemi zadnji identifikator pred prvim neimenskim žetonom
+                    return GuardResult(False, "EXEC with a return value/variable is not allowed in readonly mode.")
+                # procedure name (may be schema.name): take the last identifier before the first non-name token
                 j = idx + 1
                 name = words[j]
                 while j + 2 < len(words) and words[j + 1] == "." and re.match(r"\w", words[j + 2]):
                     j += 2
                     name = words[j]
                 if name not in allow:
-                    return GuardResult(False, f"Procedura '{name}' ni na seznamu readonlyAllowProcedures.")
+                    return GuardResult(False, f"Procedure '{name}' is not in the readonlyAllowProcedures list.")
     return GuardResult(True)
 
 
 # ---------------------------------------------------------------------------------------------
-# Varovalo "destruktivni ukazi": velja v VSEH načinih (tudi `full`), razen ko je izvajanje izklopljeno.
-# Najboljši poskus (statično preverjanje besedila), ne varnostna meja; procedur po meri ne moremo analizirati.
+# "Destructive commands" safeguard: applies in ALL modes (including `full`), except when execution is turned off.
+# Best effort (static text check), not a security boundary; custom procedures cannot be analysed.
 # ---------------------------------------------------------------------------------------------
 DESTRUCTIVE_WORDS = {
     "drop", "truncate", "alter", "merge", "shutdown", "kill", "reconfigure", "backup", "restore", "dbcc",
@@ -132,7 +132,7 @@ DML_STOP = {"select", "insert", "update", "delete", "merge", "drop", "truncate",
 
 
 def _first_where(words: list[str], start: int, own: set[str]) -> tuple[bool, int]:
-    """Poišče WHERE na globini 0 od `start`; vrne (najden, indeks). Konča pri začetku naslednjega stavka."""
+    """Finds a WHERE at depth 0 from `start`; returns (found, index). Stops at the start of the next statement."""
     depth = 0
     for i in range(start, len(words)):
         w = words[i]
@@ -156,19 +156,19 @@ def check_destructive(sql: str) -> GuardResult:
         words = [t.lower() for t in re.findall(r"[A-Za-z_@#][A-Za-z0-9_@#$]*|\d+|\S", chunk)]
         for i, w in enumerate(words):
             if w in DESTRUCTIVE_WORDS:
-                return GuardResult(False, f"Destruktiven ukaz '{w.upper()}' ni dovoljen (safety.blockDestructive).")
+                return GuardResult(False, f"Destructive command '{w.upper()}' is not allowed (safety.blockDestructive).")
             if w.startswith("xp_"):
-                return GuardResult(False, f"Razširjena procedura '{w}' ni dovoljena (safety.blockDestructive).")
+                return GuardResult(False, f"Extended procedure '{w}' is not allowed (safety.blockDestructive).")
             if w in ("exec", "execute"):
                 nxt = words[i + 1] if i + 1 < len(words) else ""
                 if nxt in ("(", "as", "") or nxt.startswith("@"):
-                    return GuardResult(False, "Dinamični EXEC / EXECUTE AS ni dovoljen (skrije lahko destruktivne ukaze).")
+                    return GuardResult(False, "Dynamic EXEC / EXECUTE AS is not allowed (it can hide destructive commands).")
             if w == "delete" or (w == "update" and (words[i + 1] if i + 1 < len(words) else "") != "statistics"):
                 own = {"from", "set"} if w == "update" else {"from"}
                 found, idx = _first_where(words, i + 1, own)
                 if not found:
-                    return GuardResult(False, f"{w.upper()} brez WHERE ni dovoljen (safety.blockDestructive).")
+                    return GuardResult(False, f"{w.upper()} without WHERE is not allowed (safety.blockDestructive).")
                 tail = words[idx + 1: idx + 5]
                 if tail[:3] == ["1", "=", "1"] or tail[:1] == ["(" ] and tail[1:4] == ["1", "=", "1"]:
-                    return GuardResult(False, f"{w.upper()} z WHERE 1=1 ni dovoljen (safety.blockDestructive).")
+                    return GuardResult(False, f"{w.upper()} with WHERE 1=1 is not allowed (safety.blockDestructive).")
     return GuardResult(True)

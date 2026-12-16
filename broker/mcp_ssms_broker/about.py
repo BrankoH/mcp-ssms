@@ -1,4 +1,4 @@
-"""About: različice, nastavitve (brez skrivnosti), povezani SSMS."""
+"""About: versions, settings (no secrets), connected SSMS instances."""
 from __future__ import annotations
 
 import ctypes
@@ -21,7 +21,7 @@ def about(broker) -> dict[str, Any]:
         insts.append({"id": s["id"], "ssmsVersion": s["ssmsVersion"], "extVersion": s["extVersion"], "extUpToDate": s["extVersion"].startswith(EXPECTED_VSIX)})
     return {
         "name": "MCP SSMS",
-        "description": "MCP strežnik za Microsoft SSMS 22: tabi, koda, izvajanje, rezultati, načrti (broker + razširitev v SSMS)",
+        "description": "MCP server for Microsoft SSMS 22: tabs, code, execution, results, plans (broker + SSMS extension)",
         "brokerVersion": __version__,
         "expectedExtensionVersion": EXPECTED_VSIX,
         "protocol": PROTOCOL,
@@ -43,18 +43,18 @@ def text(d: dict[str, Any]) -> str:
         f"{d['name']} broker {d['brokerVersion']}",
         d["description"],
         "",
-        f"Razširitev v SSMS (pričakovana): {d['expectedExtensionVersion']} · protokol {d['protocol']}",
-        f"Računalnik: {d['computer']} · Python {d['python']}",
-        f"Posluša: {d['listen']} · pipe: {d['pipe']}",
+        f"SSMS extension (expected): {d['expectedExtensionVersion']} · protocol {d['protocol']}",
+        f"Computer: {d['computer']} · Python {d['python']}",
+        f"Listening: {d['listen']} · pipe: {d['pipe']}",
         f"Config: {d['config']}",
-        f"Dnevniki: {d['logDir']}",
-        f"Povezani SSMS: {len(d['instances'])}",
+        f"Logs: {d['logDir']}",
+        f"Connected SSMS: {len(d['instances'])}",
     ]
     for i in d["instances"]:
-        lines.append(f"   pid {i['id']} · SSMS {i['ssmsVersion']} · razširitev {i['extVersion']}" + ("" if i["extUpToDate"] else "  (ni pričakovana različica!)"))
+        lines.append(f"   pid {i['id']} · SSMS {i['ssmsVersion']} · extension {i['extVersion']}" + ("" if i["extUpToDate"] else "  (unexpected version!)"))
     lines += ["", d["author"]]
     return "\n".join(lines)
 
 
 def show_dialog(msg: str) -> None:
-    ctypes.windll.user32.MessageBoxW(None, msg, "O programu: MCP SSMS broker", 0x40 | 0x10000 | 0x40000)  # info, foreground, topmost
+    ctypes.windll.user32.MessageBoxW(None, msg, "About: MCP SSMS broker", 0x40 | 0x10000 | 0x40000)  # info, foreground, topmost
