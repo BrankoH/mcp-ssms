@@ -1,0 +1,19 @@
+# skrivnosti in lokalno stanje
+.env
+*.key
+config.json.bak*
+logs/
+tab-backups/
+# okolje in izdelki gradnje
+.venv/
+__pycache__/
+*.pyc
+vsix/out/
+dist/
+release/out/
+# interni zapiski in zgodovinski spiki (vsebujejo imena okolja)
+HANDOFF.md
+spike/
+vsix-spike/
+build/
+*.spec

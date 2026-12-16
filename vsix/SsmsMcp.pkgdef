@@ -1,0 +1,9 @@
+[$RootKey$\Packages\{6b7a0c1e-52d3-4b08-9f1a-2c4d8e7a9b30}]
+@="McpSsmsPackage"
+"InprocServer32"="$WinDir$\SYSTEM32\MSCOREE.DLL"
+"Class"="McpSsms.McpSsmsPackage"
+"CodeBase"="$PackageFolder$\SsmsMcp.dll"
+"AllowsBackgroundLoad"=dword:00000001
+
+[$RootKey$\AutoLoadPackages\{ADFC4E64-0397-11D1-9F4E-00A0C911004F}]
+"{6b7a0c1e-52d3-4b08-9f1a-2c4d8e7a9b30}"=dword:00000002

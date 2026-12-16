@@ -1,0 +1,26 @@
+{
+  "listen": {
+    "host": "0.0.0.0",
+    "port": 8765
+  },
+  "pipeName": "mcp-ssms-{user}",
+  "execute": "readonly",
+  "rules": [],
+  "readonlyAllowProcedures": [
+    "sp_help",
+    "sp_helptext",
+    "sp_helpindex",
+    "sp_columns",
+    "sp_tables",
+    "sp_who",
+    "sp_who2",
+    "sp_spaceused"
+  ],
+  "allowSetDatabase": true,
+  "maxRows": 1000,
+  "maxCellChars": 4000,
+  "executeTimeoutSeconds": 120,
+  "requestTimeoutSeconds": 30,
+  "auditMaxCodeChars": 2000,
+  "logDir": "logs"
+}
