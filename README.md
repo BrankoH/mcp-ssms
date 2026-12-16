@@ -37,6 +37,17 @@ Results are read from the SSMS grid (all result sets, column types, NULLs, Messa
 
 ## Installation
 
+**Quickest (SSMS 22 already installed, no Python needed):** in PowerShell, as the user who works in SSMS, with SSMS closed:
+
+```powershell
+irm https://raw.githubusercontent.com/BrankoH/mcp-ssms/main/Install-McpSsms.ps1 -OutFile Install-McpSsms.ps1
+.\Install-McpSsms.ps1 -AllowFrom 192.168.1.0/24
+```
+
+It downloads the latest release, verifies its SHA256, installs the standalone broker exe (scheduled task at logon, firewall rule when run elevated) and the SSMS extension. Options: `-UsePython` (Python broker instead of the exe), `-Tag v0.4.1`, `-SkipVsix`, `-NoTask`. Read the script before running it.
+
+**Manual installation** from the release package:
+
 Requirements: Windows, SSMS 22, Python 3.10+ (for the broker). The install package is on the [Releases](../../releases) page (`McpSsms-<version>.zip`, it also contains the `SsmsMcp.vsix` extension).
 
 ```powershell

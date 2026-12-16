@@ -2,6 +2,15 @@
 
 Requirements: Windows, SSMS 22, Python 3.10+ (on PATH or via `-Python`), and a user who works in SSMS. To build the VSIX (only if you change it) you also need VS Build Tools 2022; for installation alone, a prebuilt package is already in `dist\SsmsMcp.vsix`.
 
+## One-step installation
+
+```powershell
+irm https://raw.githubusercontent.com/BrankoH/mcp-ssms/main/Install-McpSsms.ps1 -OutFile Install-McpSsms.ps1
+.\Install-McpSsms.ps1 -AllowFrom 192.168.1.0/24
+```
+
+Downloads the latest release, verifies SHA256, installs the standalone exe broker and (if SSMS is closed) the extension. `-UsePython`, `-Tag`, `-SkipVsix`, `-NoTask` are optional.
+
 ## 1. Copy the repository
 Copy the `mcp-ssms` folder (or at least `broker\`, `install\`, `dist\`) to the machine with SSMS. Do not copy `.env`, `logs\` or `config.json` from the old machine.
 
