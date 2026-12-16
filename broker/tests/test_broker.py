@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import socket
+import sys
 import tempfile
 import unittest
 import uuid
@@ -98,6 +99,15 @@ def free_port() -> int:
     p = s.getsockname()[1]
     s.close()
     return p
+
+
+class GuideTests(unittest.TestCase):
+    def test_help_topics(self):
+        from mcp_ssms_broker import guide
+        self.assertIn("list_instances", guide.text(None)["text"])
+        self.assertIn("readonly", guide.text("execution")["text"])
+        self.assertIn("## safety", guide.text("all")["text"])
+        self.assertIn("error", guide.text("nope"))
 
 
 class UpdateTests(unittest.TestCase):
@@ -433,7 +443,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_start_ssms(self):
         d = Path(self.tmp.name)
-        py = Path(__file__).resolve().parent.parent / ".venv" / "Scripts" / "python.exe"
+        py = Path(sys.executable)  # the interpreter running the tests (works in CI without .venv)
         cmd = d / "fake_ssms_launcher.cmd"
         cmd.write_text(f'@echo off\r\ncd /d "{Path(__file__).resolve().parent.parent}"\r\n"{py}" -m tests.fake_ssms --pid 9090 --pipe "\\\\.\\pipe\\{self.pipe}"\r\n', encoding="ascii")
         self.write_cfg({"execute": "readonly", "ssms": {"path": str(cmd), "maxInstances": 2}})

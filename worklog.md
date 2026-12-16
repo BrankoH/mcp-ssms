@@ -25,3 +25,4 @@
 16.12.26 23:00 | AI | Preparation for GitHub: environment references removed, files cleaned up, Build-Release/Publish-Release/Update-McpSsms, new README.md
 16.12.26 23:30 | AI | GPL v3 license, README in English, standalone mcp-ssms-broker.exe (PyInstaller, Install-Broker -Exe, Build-Release)
 16.12.26 23:10 | AI | Added Install-McpSsms.ps1 (one-step download, verify and install from the latest GitHub release); H2 upgraded to broker 0.4.1 / extension 0.3.12
+16.12.26 23:50 | AI | Tool `help` (usage guide for AI clients, guide.py); extension 0.3.13: type lookup fallback (lazy-loaded/moved SSMS assemblies) and diagnostics for Registered Servers on newer SSMS; CI test fix (sys.executable)

@@ -10,7 +10,7 @@ import asyncio
 import fnmatch
 import time
 
-from . import about as about_mod, update as update_mod
+from . import about as about_mod, guide as guide_mod, update as update_mod
 from .broker import Broker
 from . import launcher
 from .files import check_path, read_text
@@ -22,7 +22,8 @@ INSTRUCTIONS = (
     "If several SSMS instances are connected, pass 'instance' (pid or label from list_instances). "
     "'tab' is a tab id or name from list_tabs; if omitted, the active tab is used. "
     "Execution (execute) may be disabled or restricted to read-only; see get_settings. "
-    "Caution: set_code overwrites the tab content, which the user may be editing; for new queries prefer new_tab."
+    "Caution: set_code overwrites the tab content, which the user may be editing; for new queries prefer new_tab. "
+    "Call help() for a short usage guide (topics: workflow, execution, results, plans, registered_servers, files, safety, errors)."
 )
 
 
@@ -123,6 +124,13 @@ def build_server(broker: Broker) -> FastMCP:
             note["decision"] = "denied-by-user"
             raise BrokerError("The user in SSMS did not allow writing the destructive code. The code was not written.")
         note["editorApproval"] = "approved-by-user"
+
+    @mcp.tool()
+    async def help(ctx: Context, topic: str | None = None) -> dict:
+        """Usage guide for AI clients. Without 'topic': overview and the topic list (workflow, execution, results, plans, registered_servers, files, safety, errors, instances, all)."""
+        async with broker.command(ctx, "help") as note:
+            note["topic"] = topic
+            return guide_mod.text(topic)
 
     @mcp.tool()
     async def about(ctx: Context) -> dict:

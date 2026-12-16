@@ -21,7 +21,7 @@ namespace McpSsms
         static object Store()
         {
             var t = Ssms.Find("Microsoft.SqlServer.Management.RegisteredServers.RegisteredServersStore");
-            if (t == null) throw new InvalidOperationException("RegisteredServersStore is not available in this SSMS version.");
+            if (t == null) throw new InvalidOperationException("RegisteredServersStore is not available in this SSMS version (SSMS " + Ssms.SsmsVersion() + "). Similar types: " + Ssms.Diag("RegisteredServersStore") + " | " + Ssms.Diag("RegisteredServer"));
             var p = t.GetProperty("LocalFileStore", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             var s = p != null ? p.GetValue(null) : t.GetMethod("get_LocalFileStore", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).Invoke(null, null);
             if (s == null) throw new InvalidOperationException("The local registered servers store is empty.");
@@ -99,7 +99,7 @@ namespace McpSsms
             var uiT = Ssms.Find("Microsoft.SqlServer.Management.Smo.RegSvrEnum.UIConnectionInfo");
             var sfT = Ssms.Find("Microsoft.SqlServer.Management.UI.VSIntegration.Editors.ScriptFactory");
             var stT = Ssms.Find("Microsoft.SqlServer.Management.UI.VSIntegration.Editors.ScriptType");
-            if (uiT == null || sfT == null || stT == null) throw new InvalidOperationException("API for opening a connected tab was not found.");
+            if (uiT == null || sfT == null || stT == null) throw new InvalidOperationException("API for opening a connected tab was not found (UIConnectionInfo=" + (uiT != null) + ", ScriptFactory=" + (sfT != null) + ", ScriptType=" + (stT != null) + "). Similar: " + Ssms.Diag("ScriptFactory") + " | " + Ssms.Diag("UIConnectionInfo"));
             var cs = Ssms.S(Ssms.Get(r.Obj, "ConnectionString")) ?? "";
             var b = new DbConnectionStringBuilder { ConnectionString = cs };
             object v;

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Data;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -114,7 +115,63 @@ namespace McpSsms
         public static bool Has(object o, string n) { for (var t = o.GetType(); t != null; t = t.BaseType) if (t.GetMethods(F | BindingFlags.DeclaredOnly).Any(m => m.Name == n)) return true; return false; }
         public static string S(object o) { try { return o == null ? null : Convert.ToString(o); } catch { return null; } }
         public static T TryGet<T>(Func<T> f, T def) { try { return f(); } catch { return def; } }
-        public static Type Find(string n) { foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) { try { var t = a.GetType(n); if (t != null) return t; } catch { } } return null; }
+        public static Type Find(string n)
+        {
+            foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) { try { var t = a.GetType(n); if (t != null) return t; } catch { } }
+            return FindLoose(n);
+        }
+
+        // Fallback for SSMS versions that moved a type to another namespace or load its assembly lazily:
+        // load not-yet-loaded SSMS assemblies of the relevant families, then match by simple type name.
+        static readonly System.Collections.Generic.Dictionary<string, Type> LooseCache = new System.Collections.Generic.Dictionary<string, Type>();
+        static bool _loadedFamilies;
+        // For error messages: types whose name contains `part` (namespace, assembly), to see where an API moved.
+        public static string Diag(string part)
+        {
+            var r = new List<string>();
+            foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type[] types; try { types = a.GetTypes(); } catch (ReflectionTypeLoadException e) { types = e.Types.Where(x => x != null).ToArray(); } catch { continue; }
+                foreach (var t in types) { if (t.Name.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0 && r.Count < 8) r.Add(t.FullName + " [" + a.GetName().Name + "]"); }
+            }
+            return r.Count == 0 ? "none" : string.Join("; ", r);
+        }
+
+        public static Type FindLoose(string fullName)
+        {
+            lock (LooseCache)
+            {
+                Type c; if (LooseCache.TryGetValue(fullName, out c)) return c;
+                if (!_loadedFamilies)
+                {
+                    _loadedFamilies = true;
+                    try
+                    {
+                        var dir = Path.GetDirectoryName(Process.GetCurrentProcess().MainModule.FileName);
+                        var loaded = new System.Collections.Generic.HashSet<string>(AppDomain.CurrentDomain.GetAssemblies().Select(x => x.GetName().Name), StringComparer.OrdinalIgnoreCase);
+                        foreach (var f in Directory.GetFiles(dir, "*.dll", SearchOption.AllDirectories))
+                        {
+                            var nm = Path.GetFileNameWithoutExtension(f);
+                            if (loaded.Contains(nm) || !nm.StartsWith("Microsoft.SqlServer.", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (nm.IndexOf("RegSvr", StringComparison.OrdinalIgnoreCase) < 0 && nm.IndexOf("RegisteredServers", StringComparison.OrdinalIgnoreCase) < 0
+                                && nm.IndexOf("VSIntegration", StringComparison.OrdinalIgnoreCase) < 0 && nm.IndexOf("SqlTools", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            try { System.Reflection.Assembly.LoadFrom(f); loaded.Add(nm); } catch { }
+                        }
+                    }
+                    catch { }
+                }
+                var simple = fullName.Substring(fullName.LastIndexOf('.') + 1);
+                Type found = null;
+                foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    Type[] types; try { types = a.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { types = e.Types.Where(x => x != null).ToArray(); } catch { continue; }
+                    foreach (var t in types) if (t.Name == simple && (found == null || t.IsPublic)) { found = t; if (t.IsPublic) break; }
+                    if (found != null && found.IsPublic) break;
+                }
+                LooseCache[fullName] = found;
+                return found;
+            }
+        }
 
         // ---- basics ----
         public static string SsmsVersion()
