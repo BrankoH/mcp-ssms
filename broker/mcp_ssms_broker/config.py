@@ -32,7 +32,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "requestTimeoutSeconds": 30,
     "ssms": {"path": "auto", "allowStart": True, "allowStop": True, "maxInstances": 8, "startTimeoutSeconds": 90},
     "auth": {"pipeKey": True},
-    "update": {"repo": "BrankoH/mcp-ssms"},
+    "update": {"repo": "BrankoH/mcp-ssms", "allowInstall": False},
     "files": {"allowedDirs": [], "allowedExtensions": [".sql"], "maxBytes": 2000000},
     "registeredServers": {"allow": True, "patterns": ["*"], "allowTrustCertificate": False},
     "safety": {"neverExecute": False, "blockDestructive": True, "destructiveInEditor": "block", "askTimeoutSeconds": 120, "refuseWhenModal": True, "allowCloseTabs": True, "allowDismissModal": False},
@@ -80,6 +80,7 @@ class Config:
     start_timeout: float
     pipe_auth: bool
     update_repo: str
+    update_allow_install: bool
     files_dirs: tuple
     files_ext: tuple
     files_max_bytes: int
@@ -155,6 +156,7 @@ def parse_config(data: dict) -> Config:
         start_timeout=float(d["ssms"]["startTimeoutSeconds"]),
         pipe_auth=bool(d["auth"]["pipeKey"]),
         update_repo=str(d["update"]["repo"]),
+        update_allow_install=bool(d["update"]["allowInstall"]),
         files_dirs=tuple(str(x) for x in d["files"]["allowedDirs"]),
         files_ext=tuple(str(x) for x in d["files"]["allowedExtensions"]),
         files_max_bytes=int(d["files"]["maxBytes"]),

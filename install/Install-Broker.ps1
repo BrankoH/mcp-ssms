@@ -79,6 +79,10 @@ if ($LASTEXITCODE) { throw 'pip install failed' }
 $runCmd = "$Target\.venv\Scripts\pythonw.exe"; $runArg = '-m mcp_ssms_broker'
 }
 
+# --- copy the install scripts (the tray item 'Install update' runs Update-McpSsms.ps1 from here)
+New-Item -ItemType Directory -Force "$Target\install" | Out-Null
+Copy-Item "$here\*.ps1" "$Target\install" -Force
+
 # --- token (stored only in .env)
 if (-not (Test-Path "$Target\.env")) {
   $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)

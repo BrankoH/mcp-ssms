@@ -100,6 +100,29 @@ def free_port() -> int:
     return p
 
 
+class UpdateTests(unittest.TestCase):
+    def test_check_and_install_guards(self):
+        from unittest import mock
+        from mcp_ssms_broker import update
+        self.assertFalse(update.check("")["configured"])
+        self.assertFalse(update.check("not a repo")["configured"])
+        fake = mock.MagicMock()
+        fake.__enter__.return_value = fake
+        fake.read.return_value = json.dumps({"tag_name": "v99.0.0", "html_url": "u", "assets": [{"name": "a.zip"}]}).encode()
+        with mock.patch("urllib.request.urlopen", return_value=fake):
+            r = update.check("o/r")
+        self.assertTrue(r["updateAvailable"] and r["latest"] == "99.0.0")
+        # installing: invalid repo / missing script are refused, nothing is started
+        with mock.patch("subprocess.run") as run:
+            self.assertIn("update.repo", update.install("", Path("."), False))
+            self.assertIn("not found", update.install("o/r", Path(tempfile.gettempdir()) / "no-such-dir", False))
+            run.assert_not_called()
+
+    def test_config_flag(self):
+        self.assertFalse(parse_config({}).update_allow_install)
+        self.assertTrue(parse_config({"update": {"allowInstall": True}}).update_allow_install)
+
+
 class IntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory()

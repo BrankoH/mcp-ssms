@@ -5,6 +5,8 @@
   (config.json and .env are kept). The extension (VSIX) is installed only if SSMS is not running; otherwise the script prints the command to run later.
   Nothing is installed unless you run this script; the broker never installs updates by itself.
 .PARAMETER Repo    GitHub repository owner/repo (default: update.repo from the installed broker's config.json)
+.PARAMETER CloseSsms  Gracefully close running SSMS first (CloseMainWindow, waits up to 90 s; never kills; unsaved tabs make SSMS ask the user)
+.PARAMETER Unattended Started by the broker tray: log to <Target>\logs\update.log and remove the one-time task McpSsmsUpdate when done
 .PARAMETER Target  Folder of the installed broker (default %USERPROFILE%\McpSsmsBroker)
 .PARAMETER Tag     A specific release (e.g. v0.5.0); default: the latest
 .PARAMETER Check   Only check whether an update is available
@@ -12,13 +14,22 @@
 .NOTES     *16.12.26
 #>
 [CmdletBinding()]
-param([string]$Repo, [string]$Target = (Join-Path $env:USERPROFILE 'McpSsmsBroker'), [string]$Tag, [switch]$Check, [switch]$Force)
+param([string]$Repo, [string]$Target = (Join-Path $env:USERPROFILE 'McpSsmsBroker'), [string]$Tag, [switch]$Check, [switch]$Force, [switch]$CloseSsms, [switch]$Unattended)
 $ErrorActionPreference = 'Stop'
+if ($Unattended) { New-Item -ItemType Directory -Force "$Target\logs" | Out-Null; Start-Transcript "$Target\logs\update.log" -Append | Out-Null }
+try {
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
 
 if (-not $Repo -and (Test-Path "$Target\config.json")) { try { $Repo = (Get-Content "$Target\config.json" -Raw | ConvertFrom-Json).update.repo } catch {} }
 if (-not $Repo -or $Repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'Pass -Repo owner/repo or set update.repo in config.json.' }
 
+if ($CloseSsms) {
+  $ss = @(Get-Process -Name Ssms -ErrorAction SilentlyContinue)
+  foreach ($p in $ss) { [void]$p.CloseMainWindow() }
+  $t0 = Get-Date
+  while ((Get-Process -Name Ssms -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt 90) { Start-Sleep 2 }
+  if (Get-Process -Name Ssms -ErrorAction SilentlyContinue) { Write-Warning 'SSMS did not close (unsaved tabs?). The extension will not be updated.' } else { 'SSMS closed.' }
+}
 $cur = '0.0.0'
 $py = "$Target\.venv\Scripts\python.exe"; $isExe = Test-Path "$Target\mcp-ssms-broker.exe"
 if ($isExe -or (Test-Path $py)) { Push-Location $Target; try { $o = if ($isExe) { & "$Target\mcp-ssms-broker.exe" --version 2>$null } else { & $py -m mcp_ssms_broker --version 2>$null }; if ($o -match '(\d+\.\d+\.\d+)') { $cur = $Matches[1] } } finally { Pop-Location } }
@@ -55,3 +66,7 @@ if (Get-Process -Name Ssms -ErrorAction SilentlyContinue) {
   Remove-Item $tmp -Recurse -Force
 }
 "Updated to $latest."
+
+} finally {
+  if ($Unattended) { Stop-Transcript | Out-Null; Unregister-ScheduledTask -TaskName McpSsmsUpdate -Confirm:$false -ErrorAction SilentlyContinue }
+}

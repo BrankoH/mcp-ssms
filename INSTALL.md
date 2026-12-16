@@ -55,3 +55,7 @@ The package contains `exe\mcp-ssms-broker.exe` (built with PyInstaller; the same
 ```
 
 The exe is copied to `%USERPROFILE%\McpSsmsBroker`, which also holds `config.json`, `.env` and `logs\`. The logon task runs the exe. `Update-McpSsms.ps1` detects an installed exe on its own and upgrades it. The exe is not signed; SmartScreen or antivirus software may warn, so verify the SHA256 against `SHA256SUMS.txt`.
+
+## Updating from the tray
+
+With `"update": {"allowInstall": true}` in `config.json`, the tray menu has **Install update ...**: it checks GitHub, asks for confirmation, gracefully closes SSMS (unsaved tabs make SSMS ask you; it is never killed), replaces the broker and installs the new extension. Log: `logs\update.log`. It runs `install\Update-McpSsms.ps1` from the broker folder (copied there by `Install-Broker.ps1` from 0.4.2 on). It cannot be started by an MCP client.

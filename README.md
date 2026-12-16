@@ -108,12 +108,15 @@ Settings are changed only by the user, by editing `config.json` (reloaded live);
 | `registeredServers.*` | `allow`, `patterns`, `allowTrustCertificate` | `true`, `["*"]`, `false` |
 | `ssms.allowStart` / `allowStop` | let the broker start/stop SSMS | `true` |
 | `update.repo` | GitHub `owner/repo` for update checks | `BrankoH/mcp-ssms` |
+| `update.allowInstall` | show **Install update ...** in the tray menu (see Updating) | `false` |
 
 The `get_settings` tool returns the current values.
 
 ## Updating
 
 Set `"update": {"repo": "owner/repo"}`. The `check_update` tool and the tray item **Check for updates** only notify you about a new release. You run the update yourself with `install\Update-McpSsms.ps1`: it downloads the package from Releases, verifies the SHA256 from `SHA256SUMS.txt`, upgrades the broker (config and token are kept) and, if SSMS is not running, the extension. The broker never installs updates by itself.
+
+Optionally set `"update": {"allowInstall": true}` to get an **Install update ...** item in the tray menu. It asks for confirmation, then starts `Update-McpSsms.ps1` in a separate one-time scheduled task (so it survives the broker restart): it closes SSMS gracefully (never kills it; unsaved tabs make SSMS ask you), replaces the broker and updates the extension. Progress is logged to `logs\update.log`. This is deliberately not available as an MCP tool, so an AI agent can never trigger an install. Needs a broker installed with 0.4.2 or later (the install scripts are copied next to the broker).
 
 ## Development
 

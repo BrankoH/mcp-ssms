@@ -12,6 +12,7 @@ import pystray
 from PIL import Image, ImageDraw, ImageFont
 
 from .broker import Broker
+from .config import BASE_DIR
 from . import about as about_mod, connect_info, update as update_mod
 
 log = logging.getLogger("mcp_ssms.tray")
@@ -78,6 +79,8 @@ class Tray:
         yield M("Reload config.json", lambda *_: (self.broker.store.get(), self._refresh(force=True)))
         yield I.SEPARATOR
         yield M("Check for updates", lambda *_: threading.Thread(target=self._check_update, daemon=True).start())
+        if self.broker.cfg.update_allow_install:
+            yield M("Install update ...", lambda *_: threading.Thread(target=self._install_update, daemon=True).start())
         yield M("About ...", lambda *_: threading.Thread(target=lambda: about_mod.show_dialog(about_mod.text(about_mod.about(self.broker))), daemon=True).start())
         yield M("Exit", lambda *_: self._exit())
 
@@ -108,6 +111,30 @@ class Tray:
             self.icon.notify(msg, "MCP SSMS broker")
         except Exception:  # noqa: BLE001
             log.warning("check_update: %s", msg)
+
+    def _install_update(self) -> None:
+        cfg = self.broker.cfg
+        if not cfg.update_allow_install:
+            return
+        r = update_mod.check(cfg.update_repo)
+        if r.get("error") or not r.get("updateAvailable"):
+            msg = r.get("error") or f"You have the latest version ({r['current']})."
+            try:
+                self.icon.notify(msg, "MCP SSMS broker")
+            except Exception:  # noqa: BLE001
+                log.warning("install_update: %s", msg)
+            return
+        running = update_mod.ssms_running()
+        text = (f"Version {r['latest']} is available (installed {r['current']}).\n\nThe broker will be replaced and restarted"
+                " and the SSMS extension updated.")
+        if running:
+            text += "\n\nSSMS is running and will be closed now (you will be asked to save unsaved tabs)."
+        err = update_mod.ask(text + "\n\nInstall?") and update_mod.install(cfg.update_repo, BASE_DIR, running)
+        if err:
+            try:
+                self.icon.notify(f"Update failed: {err}", "MCP SSMS broker")
+            except Exception:  # noqa: BLE001
+                log.warning("install_update: %s", err)
 
     def _rotate_token(self) -> None:
         try:
