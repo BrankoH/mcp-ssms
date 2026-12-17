@@ -13,12 +13,69 @@ from .registry import PROTOCOL
 STARTED = time.time()
 
 
+def _norm(v: str | None) -> tuple[int, ...]:
+    """'0.3.15.0' -> (0, 3, 15); non-numeric parts end the version."""
+    out: list[int] = []
+    for p in str(v or "").split("."):
+        if not p.isdigit():
+            break
+        out.append(int(p))
+    while out and out[-1] == 0 and len(out) > 3:
+        out.pop()
+    return tuple(out)
+
+
+def same_version(a: str | None, b: str | None) -> bool:
+    return bool(_norm(a)) and _norm(a) == _norm(b)
+
+
+EXT_ID = "McpSsms.Spike.3f6c0a52-7d1b-4c0e-9a77-5b9b1f6d2c11"
+
+
+def installed_extensions() -> list[dict[str, str]]:
+    """Extension versions installed for the current user (per SSMS settings hive), read from extension.vsixmanifest."""
+    import os
+    import re
+    from pathlib import Path
+    res: list[dict[str, str]] = []
+    root = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "SSMS"
+    if not root.is_dir():
+        return res
+    for man in root.glob("*/Extensions/*/extension.vsixmanifest"):
+        try:
+            t = man.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        m = re.search(r'<Identity\s[^>]*Id="([^"]+)"[^>]*Version="([^"]+)"', t)
+        if m and m.group(1) == EXT_ID:
+            res.append({"hive": man.parent.parent.parent.name, "version": m.group(2)})
+    return sorted(res, key=lambda x: x["hive"])
+
+
+def versions(broker) -> dict[str, Any]:
+    """Broker version, expected extension version, the extension installed on disk and in each connected SSMS."""
+    insts = []
+    for i in broker.registry.instances.values():
+        s = i.summary()
+        insts.append({"id": s["id"], "label": s.get("label"), "ssmsVersion": s["ssmsVersion"], "extVersion": s["extVersion"],
+                      "extUpToDate": same_version(s["extVersion"], EXPECTED_VSIX)})
+    inst_disk = installed_extensions()
+    return {
+        "brokerVersion": __version__,
+        "expectedExtensionVersion": EXPECTED_VSIX,
+        "protocol": PROTOCOL,
+        "installedExtension": inst_disk,
+        "instances": insts,
+        "allUpToDate": all(x["extUpToDate"] for x in insts) and all(same_version(x["version"], EXPECTED_VSIX) for x in inst_disk if x["hive"].startswith("22.")),
+    }
+
+
 def about(broker) -> dict[str, Any]:
     c = broker.cfg
     insts = []
     for i in broker.registry.instances.values():
         s = i.summary()
-        insts.append({"id": s["id"], "ssmsVersion": s["ssmsVersion"], "extVersion": s["extVersion"], "extUpToDate": s["extVersion"].startswith(EXPECTED_VSIX)})
+        insts.append({"id": s["id"], "ssmsVersion": s["ssmsVersion"], "extVersion": s["extVersion"], "extUpToDate": same_version(s["extVersion"], EXPECTED_VSIX)})
     return {
         "name": "MCP SSMS",
         "description": "MCP server for Microsoft SSMS 22: tabs, code, execution, results, plans (broker + SSMS extension)",
@@ -34,6 +91,7 @@ def about(broker) -> dict[str, Any]:
         "config": str(broker.store.path),
         "logDir": str(c.log_dir),
         "uptimeSeconds": int(time.time() - STARTED),
+        "installedExtension": installed_extensions(),
         "instances": insts,
     }
 
@@ -48,6 +106,7 @@ def text(d: dict[str, Any]) -> str:
         f"Listening: {d['listen']} · pipe: {d['pipe']}",
         f"Config: {d['config']}",
         f"Logs: {d['logDir']}",
+        "Installed extension: " + (", ".join(f"{x['version']} (SSMS {x['hive']})" for x in d.get("installedExtension", [])) or "none found"),
         f"Connected SSMS: {len(d['instances'])}",
     ]
     for i in d["instances"]:

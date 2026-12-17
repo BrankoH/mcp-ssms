@@ -139,6 +139,17 @@ def build_server(broker: Broker) -> FastMCP:
             return about_mod.about(broker)
 
     @mcp.tool()
+    async def get_version(ctx: Context, check_latest: bool = False) -> dict:
+        """Versions: broker, expected SSMS extension, the extension installed for this user (per SSMS settings hive) and the one running in each connected SSMS (with SSMS version).
+        check_latest=true also asks GitHub for the latest release (as check_update)."""
+        async with broker.command(ctx, "get_version", check_latest=check_latest) as note:
+            r = about_mod.versions(broker)
+            if check_latest:
+                r["latest"] = await asyncio.to_thread(update_mod.check, broker.cfg.update_repo)
+            note["allUpToDate"] = r["allUpToDate"]
+            return r
+
+    @mcp.tool()
     async def check_update(ctx: Context) -> dict:
         """Check whether a newer release exists on GitHub (update.repo in config.json). Notification only; the user installs it with install\\Update-McpSsms.ps1."""
         async with broker.command(ctx, "check_update") as note:

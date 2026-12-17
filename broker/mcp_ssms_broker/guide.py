@@ -48,7 +48,7 @@ TOPICS: dict[str, str] = {
     "errors": (
         "'Execution is turned off / readonly': the user's policy; ask the user to change config.json if needed.\n"
         "'A modal window is open in SSMS': ask the user to close it, or use dismiss_modal if enabled (get_modal_state shows what is open).\n"
-        "'Unknown method': the SSMS extension is older than the broker; ask the user to update it (about shows extUpToDate).\n"
+        "'Unknown method': the SSMS extension is older than the broker; ask the user to update it (get_version shows extUpToDate per SSMS and the installed version).\n"
         "'No SSMS is connected': SSMS is not running or the extension is not installed; start_ssms may be allowed.\n"
         "'Multiple SSMS instances ...': pass 'instance'."
     ),

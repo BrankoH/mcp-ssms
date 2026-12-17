@@ -333,7 +333,21 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("brokerVersion", text)
         self.assertIn("extUpToDate", text)
         self.assertNotIn(self.token, text)
+        err, text = await self.tool("get_version")
+        self.assertFalse(err, text)
+        d = json.loads(text)
+        from mcp_ssms_broker import EXPECTED_VSIX, __version__
+        self.assertEqual(d["brokerVersion"], __version__)
+        self.assertEqual(d["expectedExtensionVersion"], EXPECTED_VSIX)
+        self.assertEqual(len(d["instances"]), 1)
+        self.assertIn("installedExtension", d)
         a.transport.close()
+
+    def test_version_compare(self):
+        from mcp_ssms_broker.about import same_version
+        self.assertTrue(same_version("0.3.15.0", "0.3.15"))
+        self.assertFalse(same_version("0.3.1", "0.3.15"))
+        self.assertFalse(same_version("", "0.3.15"))
 
     async def test_stop_ssms(self):
         from unittest import mock
