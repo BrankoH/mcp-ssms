@@ -38,7 +38,8 @@ TOPICS: dict[str, str] = {
         "Which servers you may use is limited by registeredServers.patterns. trust_server_certificate needs the user's config permission."
     ),
     "files": (
-        "open_file / save_tab read and write .sql files only inside the folders listed in config files.allowedDirs (empty = disabled). save_tab refuses to overwrite unless overwrite=true."
+        "open_file / save_tab read and write .sql files only inside the folders listed in config files.allowedDirs (empty = disabled). save_tab refuses to overwrite unless overwrite=true.\n"
+        "open_file(path) copies the file contents into a new, unbound tab (connection of the active tab). open_file(path, bind=true) opens it with SSMS File > Open: the tab is bound to the file and Ctrl+S overwrites it; SSMS may ask for a connection (check the result's modal field / get_modal_state)."
     ),
     "safety": (
         "Everything you do is audited (logs/commands.jsonl). Only the user can change settings (config.json); you cannot.\n"

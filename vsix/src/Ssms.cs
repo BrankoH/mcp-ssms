@@ -327,6 +327,8 @@ namespace McpSsms
         }
 
         public static void NewQueryCommand() { ((dynamic)Dte()).ExecuteCommand("File.NewQuery"); }
+        // Opens the file in SSMS itself (the tab is bound to the file: Ctrl+S saves it).
+        public static void OpenFileCommand(string path) { ((dynamic)Dte()).ItemOperations.OpenFile(path); }
         public static void Activate(Tab t) { ((dynamic)t.Window).Activate(); }
 
         // ---- results ----

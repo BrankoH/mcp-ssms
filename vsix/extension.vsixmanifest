@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
   <Metadata>
-    <Identity Id="McpSsms.Spike.3f6c0a52-7d1b-4c0e-9a77-5b9b1f6d2c11" Version="0.3.15" Language="en-US" Publisher="mcp-ssms" />
+    <Identity Id="McpSsms.Spike.3f6c0a52-7d1b-4c0e-9a77-5b9b1f6d2c11" Version="0.3.16" Language="en-US" Publisher="mcp-ssms" />
     <DisplayName>MCP SSMS</DisplayName>
     <Description>Connects SSMS 22 to the MCP broker (pipe mcp-ssms-user): tabs, code, results, connection, execution.</Description>
   </Metadata>

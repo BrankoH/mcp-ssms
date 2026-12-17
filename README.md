@@ -88,7 +88,7 @@ Settings are changed only by the user, by editing `config.json` (reloaded live);
 - **`safety.blockDestructive`** (on by default): refuses `DROP`, `TRUNCATE`, `ALTER`, `MERGE`, `DELETE`/`UPDATE` without `WHERE`, `xp_*`, dynamic `EXEC`, `BACKUP`/`RESTORE`, `DBCC`, `GRANT`/`REVOKE` and similar in every mode.
 - **`safety.destructiveInEditor`**: `block` (default), `ask` (SSMS shows a Yes/No dialog; a timeout counts as a refusal) or `allow` for writing destructive code into a tab.
 - **`safety.refuseWhenModal`**: no commands are sent while a modal window is open in SSMS.
-- **Files** (`open_file`, `save_tab`): only inside `files.allowedDirs` (empty by default = disabled), `.sql` only.
+- **Files** (`open_file`, `save_tab`): only inside `files.allowedDirs` (empty by default = disabled), `.sql` only. `open_file` copies the contents into a new unbound tab; with `bind=true` SSMS opens the file itself (File > Open), so the tab is bound to the file and Ctrl+S saves it.
 - **Registered servers**: passwords stay inside SSMS and are never returned; `registeredServers.patterns` limits which servers can be used; overriding `TrustServerCertificate` is forbidden by default.
 - **Network**: HTTP with a Bearer token (`.env`, accessible only to the user), a firewall rule for the chosen network only; the SSMS ↔ broker link is protected by a shared key (`%LOCALAPPDATA%\McpSsms\pipe.key`).
 - **Audit**: `logs/commands.jsonl` records every command (time, client, tool, parameters, policy decision, outcome).

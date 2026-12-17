@@ -15,7 +15,7 @@ from .registry import BrokerError, Instance, PipeProtocol, Registry
 log = logging.getLogger("mcp_ssms.broker")
 
 
-MODAL_GUARDED = {"execute", "new_tab", "set_code", "append_code", "set_database", "rename_tab", "cancel_execute", "close_tab", "save_tab", "estimated_plan", "set_options", "connect_object_explorer"}
+MODAL_GUARDED = {"execute", "new_tab", "set_code", "append_code", "set_database", "rename_tab", "cancel_execute", "close_tab", "save_tab", "estimated_plan", "set_options", "connect_object_explorer", "open_file"}
 
 
 class Broker:

@@ -334,15 +334,23 @@ def build_server(broker: Broker) -> FastMCP:
             return await broker.call(inst, "save_tab", {"tab": tab, "path": path})
 
     @mcp.tool()
-    async def open_file(ctx: Context, path: str, name: str | None = None, instance: str | None = None) -> dict:
-        """Load the contents of a .sql file (inside a directory from files.allowedDirs) into a new tab with the connection of the active tab. The tab is not bound to the file; use save_tab to save."""
-        async with broker.command(ctx, "open_file", instance=instance, path=path, name=name) as note:
+    async def open_file(ctx: Context, path: str, name: str | None = None, instance: str | None = None, bind: bool = False) -> dict:
+        """Open a .sql file (inside a directory from files.allowedDirs) in a new tab.
+        bind=false (default): the broker reads the file and puts its contents into a new tab with the connection of the active tab; the tab is NOT bound to the file (save with save_tab and a path).
+        bind=true: SSMS opens the file itself (File > Open): the tab is bound to the file (Ctrl+S / save_tab without a path overwrite it), 'name' is not used; if the file is already open, that tab is returned.
+        SSMS may then ask for a connection: the result contains 'modal' (see get_modal_state)."""
+        async with broker.command(ctx, "open_file", instance=instance, path=path, name=name, bind=bind) as note:
             cf = broker.cfg
             inst = reg.resolve(instance)
             note["instance"] = inst.id
             p = check_path(cf, path, must_exist=True)
             code = read_text(p, cf.files_max_bytes)
             note["chars"] = len(code)
+            if bind:
+                if name:
+                    raise BrokerError("'name' cannot be used with bind=true (the tab shows the file name).")
+                await editor_guard(inst, code, note, p.name, "open the file with")
+                return await broker.call(inst, "open_file", {"path": str(p)}, timeout=45)
             await editor_guard(inst, code, note, name or p.name, "open the file with")
             return await broker.call(inst, "new_tab", {"name": name or p.name, "code": code})
 

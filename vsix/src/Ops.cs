@@ -49,6 +49,7 @@ namespace McpSsms
                 case "save_tab": return Ui.Run(() => { var t = One(p); var path = Extras.Save(t, Str(p, "path")); return Ok("saved", true, "path", path); });
                 case "list_registered_servers": return Registered.List();
                 case "connect_object_explorer": return ConnectOe(p);
+                case "open_file": return OpenFile(p);
                 case "execute": return Execute(p);
                 case "get_results":
                     { var max = Math.Max(1, Int(p, "maxRows", 1000)); return Ui.Run(() => (object)Ssms.Results(One(p), max)); }
@@ -128,6 +129,43 @@ namespace McpSsms
             }
             if (!done) throw new TimeoutException("Object Explorer connection did not finish within 30 s.");
             return Ok("connected", true, "server", reg.ServerName, "registeredServer", reg.Path, "method", used);
+        }
+
+        // Opens a file with SSMS's own File > Open (tab bound to the file). The broker checks the path and the content first.
+        static object OpenFile(Dictionary<string, object> p)
+        {
+            var path = Str(p, "path"); if (string.IsNullOrEmpty(path)) throw new ArgumentException("Missing 'path'.");
+            path = System.IO.Path.GetFullPath(path);
+            if (!System.IO.File.Exists(path)) throw new System.IO.FileNotFoundException("File not found: " + path);
+            var open = Ui.Run(() => Ssms.Tabs().FirstOrDefault(t => string.Equals(t.Moniker, path, StringComparison.OrdinalIgnoreCase)));
+            if (open != null)
+                return Ui.Run(() => { Ssms.Activate(open); return Ok("tab", Ssms.TabInfo(open, true, false), "file", path, "bound", true, "alreadyOpen", true); });
+            var before = Ui.Run(() => Ssms.Tabs().Select(t => t.Moniker).ToList());
+            string openErr = null;
+            Ui.Post(() =>
+            {
+                try { Ssms.OpenFileCommand(path); }
+                catch (Exception e) { openErr = e.GetBaseException().Message; Log.Write("open_file: " + openErr); }
+            });
+            string added = null; var sw = Stopwatch.StartNew(); Stopwatch modalSince = null;
+            while (sw.ElapsedMilliseconds < 30000 && added == null)
+            {
+                Thread.Sleep(200);
+                added = Ui.Run(() => Ssms.Tabs().Select(t => t.Moniker).Except(before).FirstOrDefault());
+                if (added == null && openErr != null) throw new InvalidOperationException("File did not open: " + openErr);
+                if (added == null) { var md = Modal.Describe(); if (md == null) modalSince = null; else if (modalSince == null) modalSince = Stopwatch.StartNew(); if (md != null && modalSince.ElapsedMilliseconds > 2500) throw new InvalidOperationException("File did not open; a modal window is open in SSMS: " + md); }
+            }
+            if (added == null) throw new TimeoutException("File did not open within 30 s.");
+            Thread.Sleep(500);
+            var mdAfter = Modal.Describe();
+            return Ui.Run(() =>
+            {
+                var t = Ssms.Tabs().First(x => x.Moniker == added);
+                t.Caption = Ssms.S(((dynamic)t.Window).Caption);
+                var r = (Dictionary<string, object>)Ok("tab", Ssms.TabInfo(t, true, false), "file", path, "bound", true, "alreadyOpen", false);
+                if (mdAfter != null) r["modal"] = mdAfter; // e.g. SSMS asks for a connection for the opened file
+                return (object)r;
+            });
         }
 
         static object NewTab(Dictionary<string, object> p)

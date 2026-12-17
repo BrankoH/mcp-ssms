@@ -155,6 +155,15 @@ class FakeSsms(asyncio.Protocol):
     def m_list_registered_servers(self):
         return {"servers": [dict(x) for x in self.REG]}
 
+    def m_open_file(self, path):
+        self.n += 1
+        src = self._tab(None)
+        with open(path, encoding="utf-8") as f:
+            code = f.read()
+        t = {"id": f"t{self.n}", "name": os.path.basename(path), "code": code, "server": src["server"], "database": src["database"], "login": "tester", "spid": 60 + self.n, "executing": False, "active": True, "results": None, "file": path}
+        self.tabs[t["id"]] = t
+        return {"tab": self._pub(t), "file": path, "bound": True, "alreadyOpen": False}
+
     def m_connect_object_explorer(self, registeredServer=None, trustServerCertificate=None):
         hit = [x for x in self.REG if registeredServer.lower() in (x["path"].lower(), x["name"].lower(), x["server"].lower())]
         if not hit:
