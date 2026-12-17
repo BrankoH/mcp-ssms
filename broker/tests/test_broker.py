@@ -311,7 +311,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         err, text = await self.tool("open_file", {"instance": "1111", "path": str(d / "a.sql"), "bind": True})
         self.assertFalse(err, text)
         self.assertIn('"bound": true', text)
-        self.assertTrue(any(t.get("file") == str((d / "a.sql").resolve()) for t in a.tabs.values()))
+        self.assertTrue(any(t.get("file") and os.path.samefile(t["file"], d / "a.sql") for t in a.tabs.values()))
         err, text = await self.tool("open_file", {"instance": "1111", "path": str(d / "a.sql"), "bind": True, "name": "x"})
         self.assertTrue(err)
         err, text = await self.tool("open_file", {"instance": "1111", "path": str(d / ".." / "x.sql")})
