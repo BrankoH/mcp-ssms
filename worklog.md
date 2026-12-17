@@ -26,3 +26,5 @@
 16.12.26 23:30 | AI | GPL v3 license, README in English, standalone mcp-ssms-broker.exe (PyInstaller, Install-Broker -Exe, Build-Release)
 16.12.26 23:10 | AI | Added Install-McpSsms.ps1 (one-step download, verify and install from the latest GitHub release); H2 upgraded to broker 0.4.1 / extension 0.3.12
 16.12.26 23:50 | AI | Tool `help` (usage guide for AI clients, guide.py); extension 0.3.13: type lookup fallback (lazy-loaded/moved SSMS assemblies) and diagnostics for Registered Servers on newer SSMS; CI test fix (sys.executable)
+17.12.26 09:05 | AI | Extension 0.3.14 / broker 0.4.4: type lookup also loads SQLEditors/SqlWorkbench/ConnectionDlg, retries the exact name, prefers Microsoft types and no longer caches misses (new_tab with registered_server failed in a fresh SSMS before the first query window)
+17.12.26 09:10 | AI | New tool `connect_object_explorer` (extension 0.3.15 / broker 0.4.5): connects Object Explorer to a registered server via ObjectExplorerService.ConnectToServer with the registration's UIConnectionInfo; same checks as new_tab. Live test on H2: OE sessions appeared on the test server

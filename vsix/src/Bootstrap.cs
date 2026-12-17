@@ -9,7 +9,7 @@ using Microsoft.VisualStudio.Text.Editor;
 using Microsoft.VisualStudio.Utilities;
 using Task = System.Threading.Tasks.Task;
 
-[assembly: System.Reflection.AssemblyVersion("0.3.13.0")]
+[assembly: System.Reflection.AssemblyVersion("0.3.15.0")]
 
 namespace McpSsms
 {

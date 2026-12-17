@@ -227,6 +227,9 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         err, text = await self.tool("new_tab", {"instance": "1111", "registered_server": "Test", "trust_server_certificate": True})
         self.assertTrue(err)
         self.assertIn("allowTrustCertificate", text)
+        err, text = await self.tool("connect_object_explorer", {"instance": "1111", "registered_server": "Production\\Prod"})
+        self.assertFalse(err, text)
+        self.assertIn("srv-prod", text)
         # patterns restrict
         self.write_cfg({"registeredServers": {"patterns": ["Test"]}})
         err, text = await self.tool("new_tab", {"instance": "1111", "registered_server": "srv-prod"})
@@ -237,6 +240,8 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         # allow=false
         self.write_cfg({"registeredServers": {"allow": False}})
         err, text = await self.tool("new_tab", {"instance": "1111", "registered_server": "Test"})
+        self.assertTrue(err)
+        err, text = await self.tool("connect_object_explorer", {"instance": "1111", "registered_server": "Test"})
         self.assertTrue(err)
         a.transport.close()
 

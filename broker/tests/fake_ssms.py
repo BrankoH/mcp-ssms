@@ -155,6 +155,12 @@ class FakeSsms(asyncio.Protocol):
     def m_list_registered_servers(self):
         return {"servers": [dict(x) for x in self.REG]}
 
+    def m_connect_object_explorer(self, registeredServer=None, trustServerCertificate=None):
+        hit = [x for x in self.REG if registeredServer.lower() in (x["path"].lower(), x["name"].lower(), x["server"].lower())]
+        if not hit:
+            raise RuntimeError("does not exist")
+        return {"connected": True, "server": hit[0]["server"], "registeredServer": hit[0]["path"], "method": "fake"}
+
     def m_new_tab(self, name=None, database=None, code=None, registeredServer=None, trustServerCertificate=None):
         self.n += 1
         src = self._tab(None)

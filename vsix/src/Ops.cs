@@ -48,6 +48,7 @@ namespace McpSsms
                 case "close_tab": return CloseTab(p);
                 case "save_tab": return Ui.Run(() => { var t = One(p); var path = Extras.Save(t, Str(p, "path")); return Ok("saved", true, "path", path); });
                 case "list_registered_servers": return Registered.List();
+                case "connect_object_explorer": return ConnectOe(p);
                 case "execute": return Execute(p);
                 case "get_results":
                     { var max = Math.Max(1, Int(p, "maxRows", 1000)); return Ui.Run(() => (object)Ssms.Results(One(p), max)); }
@@ -102,6 +103,31 @@ namespace McpSsms
                 object active = a == null ? null : Ok("name", Ssms.TabName(a), "server", Ssms.S(Ssms.Get(Ssms.Get(a.Sc, "Connection"), "ServerName")), "database", Ssms.Database(a));
                 return Ok("title", Ssms.MainTitle(), "label", WindowTitle.Label, "tabCount", tabs.Count, "activeTab", active);
             });
+        }
+
+        static object ConnectOe(Dictionary<string, object> p)
+        {
+            var regKey = Str(p, "registeredServer"); if (string.IsNullOrEmpty(regKey)) throw new ArgumentException("Missing 'registeredServer'.");
+            bool? trust = null; { object tv; if (p.TryGetValue("trustServerCertificate", out tv) && tv != null) trust = Convert.ToBoolean(tv); }
+            var reg = Ui.Run(() => Registered.Find(regKey));
+            string err = null, used = null; bool done = false;
+            Ui.Post(() =>
+            {
+                try { used = Registered.ConnectObjectExplorer(reg, trust); }
+                catch (Exception e) { err = e.GetBaseException().Message; Log.Write("connect_object_explorer: " + err); }
+                finally { done = true; }
+            });
+            var sw = Stopwatch.StartNew(); Stopwatch modalSince = null;
+            while (sw.ElapsedMilliseconds < 30000)
+            {
+                Thread.Sleep(300);
+                if (err != null) throw new InvalidOperationException("Object Explorer did not connect: " + err);
+                var md = Modal.Describe();
+                if (md == null) { modalSince = null; if (done && sw.ElapsedMilliseconds > 2000) break; }
+                else { if (modalSince == null) modalSince = Stopwatch.StartNew(); if (modalSince.ElapsedMilliseconds > 4000) throw new InvalidOperationException("Object Explorer connection is waiting on a modal window in SSMS: " + md); }
+            }
+            if (!done) throw new TimeoutException("Object Explorer connection did not finish within 30 s.");
+            return Ok("connected", true, "server", reg.ServerName, "registeredServer", reg.Path, "method", used);
         }
 
         static object NewTab(Dictionary<string, object> p)

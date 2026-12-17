@@ -63,3 +63,5 @@ The broker (tool `start_ssms`, tray) launches `SSMS.exe` (`-S -d -E`, `.sql`) in
 `list_registered_servers` (broker -> VSIX): result `{servers:[{name, path, group, server, description, authentication, user, defaultDatabase, savedPassword}]}`. Passwords are never returned.
 
 `new_tab` accepts an additional param `registeredServer` (name, path `group\name`, or server name). The VSIX opens a connected tab via `ScriptFactory.CreateNewBlankScript(ScriptType.Sql, UIConnectionInfo, null)`; `database` is the initial database. A SQL login without a saved password is rejected (SSMS would prompt for it). Before the call the broker checks `registeredServers.allow` and `patterns` (fnmatch on path and name).
+
+`connect_object_explorer` (broker -> VSIX): `{"registeredServer", "trustServerCertificate"}` -> `{"connected":true, "server", "registeredServer", "method"}`. The VSIX builds the same `UIConnectionInfo` and calls a `Connect*` method of the Object Explorer service (`IObjectExplorerService`) that takes it; if none is found, the error lists the available `Connect*` methods. The broker applies the same checks as for `new_tab` with `registeredServer`.

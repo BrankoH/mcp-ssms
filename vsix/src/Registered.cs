@@ -95,11 +95,60 @@ namespace McpSsms
         // Creates a connected blank query tab (call on the UI thread). The password goes only to SSMS.
         public static void OpenQuery(RegServer r, string database, bool? trustCert)
         {
-            if (r.Auth == 1 && !r.HasPassword) throw new InvalidOperationException("Registered server '" + r.Path + "' uses SQL login without a saved password; SSMS would prompt for a password.");
             var uiT = Ssms.Find("Microsoft.SqlServer.Management.Smo.RegSvrEnum.UIConnectionInfo");
             var sfT = Ssms.Find("Microsoft.SqlServer.Management.UI.VSIntegration.Editors.ScriptFactory");
             var stT = Ssms.Find("Microsoft.SqlServer.Management.UI.VSIntegration.Editors.ScriptType");
             if (uiT == null || sfT == null || stT == null) throw new InvalidOperationException("API for opening a connected tab was not found (UIConnectionInfo=" + (uiT != null) + ", ScriptFactory=" + (sfT != null) + ", ScriptType=" + (stT != null) + "). Similar: " + Ssms.Diag("ScriptFactory") + " | " + Ssms.Diag("UIConnectionInfo"));
+            var ui = BuildConnectionInfo(r, uiT, database, trustCert);
+            var sf = sfT.GetProperty("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).GetValue(null);
+            var sql = Enum.Parse(stT, "Sql");
+            var m = sfT.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .FirstOrDefault(x => x.Name == "CreateNewBlankScript" && x.GetParameters().Length == 3 && x.GetParameters()[1].ParameterType == uiT);
+            if (m == null) throw new MissingMethodException("ScriptFactory.CreateNewBlankScript(ScriptType, UIConnectionInfo, IDbConnection)");
+            m.Invoke(sf, new object[] { sql, ui, null });
+        }
+
+        // Connects Object Explorer to a registered server (call on the UI thread). Returns the method used.
+        public static string ConnectObjectExplorer(RegServer r, bool? trustCert)
+        {
+            var uiT = Ssms.Find("Microsoft.SqlServer.Management.Smo.RegSvrEnum.UIConnectionInfo");
+            var oeT = Ssms.Find("Microsoft.SqlServer.Management.UI.VSIntegration.ObjectExplorer.IObjectExplorerService");
+            if (uiT == null || oeT == null) throw new InvalidOperationException("Object Explorer API was not found (UIConnectionInfo=" + (uiT != null) + ", IObjectExplorerService=" + (oeT != null) + "). Similar: " + Ssms.Diag("ObjectExplorerService"));
+            var svc = Ssms.Service(oeT);
+            if (svc == null) throw new InvalidOperationException("Object Explorer service is not available.");
+            var ui = BuildConnectionInfo(r, uiT, null, trustCert);
+            const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            // Candidate methods: "Connect*" on the service (its class hierarchy and interfaces) that take a UIConnectionInfo.
+            var types = new List<Type>();
+            for (var t = svc.GetType(); t != null; t = t.BaseType) types.Add(t);
+            types.AddRange(svc.GetType().GetInterfaces());
+            var cands = types.SelectMany(t => { try { return t.GetMethods(all | BindingFlags.DeclaredOnly); } catch { return new MethodInfo[0]; } })
+                .Where(m => m.Name.IndexOf("Connect", StringComparison.OrdinalIgnoreCase) >= 0 && m.GetParameters().Any(x => x.ParameterType.IsAssignableFrom(uiT)))
+                .OrderBy(m => m.Name == "ConnectToServer" ? 0 : 1).ThenBy(m => m.GetParameters().Length).ToList();
+            foreach (var m in cands)
+            {
+                var ps = m.GetParameters(); var args = new object[ps.Length]; bool ok = true;
+                for (int i = 0; i < ps.Length; i++)
+                {
+                    var pt = ps[i].ParameterType;
+                    if (pt.IsAssignableFrom(uiT)) args[i] = ui;
+                    else if (pt == typeof(bool)) args[i] = false;
+                    else if (!pt.IsValueType) args[i] = null;
+                    else { ok = false; break; }
+                }
+                if (!ok) continue;
+                m.Invoke(m.IsStatic ? null : svc, args);
+                return m.DeclaringType.Name + "." + m.Name + "(" + string.Join(", ", ps.Select(x => x.ParameterType.Name)) + ")";
+            }
+            var seen = types.SelectMany(t => { try { return t.GetMethods(all | BindingFlags.DeclaredOnly); } catch { return new MethodInfo[0]; } })
+                .Where(m => m.Name.IndexOf("Connect", StringComparison.OrdinalIgnoreCase) >= 0)
+                .Select(m => m.DeclaringType.Name + "." + m.Name + "(" + string.Join(", ", m.GetParameters().Select(x => x.ParameterType.Name)) + ")").Distinct().Take(15);
+            throw new InvalidOperationException("No method for connecting Object Explorer was found on " + svc.GetType().FullName + ". Connect methods: " + string.Join("; ", seen));
+        }
+
+        static object BuildConnectionInfo(RegServer r, Type uiT, string database, bool? trustCert)
+        {
+            if (r.Auth == 1 && !r.HasPassword) throw new InvalidOperationException("Registered server '" + r.Path + "' uses SQL login without a saved password; SSMS would prompt for a password.");
             var cs = Ssms.S(Ssms.Get(r.Obj, "ConnectionString")) ?? "";
             var b = new DbConnectionStringBuilder { ConnectionString = cs };
             object v;
@@ -125,12 +174,7 @@ namespace McpSsms
                 if (trustCert.HasValue) opts["TRUST_SERVER_CERTIFICATE"] = trustCert.Value ? "True" : "False";
                 if (b.TryGetValue("Connect Timeout", out v) || b.TryGetValue("Connection Timeout", out v)) opts["CONNECT_TIMEOUT"] = Convert.ToString(v);
             }
-            var sf = sfT.GetProperty("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).GetValue(null);
-            var sql = Enum.Parse(stT, "Sql");
-            var m = sfT.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .FirstOrDefault(x => x.Name == "CreateNewBlankScript" && x.GetParameters().Length == 3 && x.GetParameters()[1].ParameterType == uiT);
-            if (m == null) throw new MissingMethodException("ScriptFactory.CreateNewBlankScript(ScriptType, UIConnectionInfo, IDbConnection)");
-            m.Invoke(sf, new object[] { sql, ui, null });
+            return ui;
         }
     }
 }

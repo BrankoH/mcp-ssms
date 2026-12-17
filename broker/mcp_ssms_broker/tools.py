@@ -212,6 +212,27 @@ def build_server(broker: Broker) -> FastMCP:
             return r
 
     @mcp.tool()
+    async def connect_object_explorer(ctx: Context, registered_server: str, instance: str | None = None, trust_server_certificate: bool | None = None) -> dict:
+        """Connect Object Explorer in SSMS to a registered server (name or group\\name path from list_registered_servers), like Connect > Database Engine in Object Explorer.
+        Same rules as new_tab with 'registered_server' (registeredServers.allow, patterns, allowTrustCertificate)."""
+        async with broker.command(ctx, "connect_object_explorer", instance=instance, registered_server=registered_server, trust_server_certificate=trust_server_certificate) as note:
+            inst = reg.resolve(instance)
+            note["instance"] = inst.id
+            cf = broker.cfg
+            if not cf.allow_registered:
+                raise BrokerError("Connecting to registered servers is disabled in config.json (registeredServers.allow=false).")
+            key = registered_server.lower()
+            lst = (await broker.call(inst, "list_registered_servers", {})).get("servers", [])
+            hit = [x for x in lst if key in (str(x.get("path", "")).lower(), str(x.get("name", "")).lower(), str(x.get("server", "")).lower())]
+            if not hit:
+                raise BrokerError(f"Registered server '{registered_server}' does not exist (list_registered_servers).")
+            if not all(_reg_allowed(cf, x) for x in hit):
+                raise BrokerError(f"Registered server '{registered_server}' is not on the allowed list (registeredServers.patterns).")
+            if trust_server_certificate is not None and not cf.allow_trust_cert:
+                raise BrokerError("Overriding 'trust server certificate' is not allowed (registeredServers.allowTrustCertificate=false in config.json).")
+            return await broker.call(inst, "connect_object_explorer", {"registeredServer": registered_server, "trustServerCertificate": trust_server_certificate}, timeout=60)
+
+    @mcp.tool()
     async def get_modal_state(ctx: Context, instance: str | None = None) -> dict:
         """Check whether SSMS has a modal window open (connection error, save prompt, etc.): returns the title, text and buttons. While a window is open, the broker does not send actions (execute, new_tab, set_code ...)."""
         async with broker.command(ctx, "get_modal_state", instance=instance) as note:

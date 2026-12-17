@@ -145,6 +145,9 @@ namespace McpSsms
                 if (!_loadedFamilies)
                 {
                     _loadedFamilies = true;
+                    // SSMS loads some assemblies only when first needed (e.g. SQLEditors.dll with ScriptFactory
+                    // is loaded with the first query window), so load the relevant families now.
+                    string[] families = { "RegSvr", "RegisteredServers", "VSIntegration", "SqlTools", "SQLEditors", "SqlWorkbench", "ConnectionDlg", "ObjectExplorer" };
                     try
                     {
                         var dir = Path.GetDirectoryName(Process.GetCurrentProcess().MainModule.FileName);
@@ -152,23 +155,29 @@ namespace McpSsms
                         foreach (var f in Directory.GetFiles(dir, "*.dll", SearchOption.AllDirectories))
                         {
                             var nm = Path.GetFileNameWithoutExtension(f);
-                            if (loaded.Contains(nm) || !nm.StartsWith("Microsoft.SqlServer.", StringComparison.OrdinalIgnoreCase)) continue;
-                            if (nm.IndexOf("RegSvr", StringComparison.OrdinalIgnoreCase) < 0 && nm.IndexOf("RegisteredServers", StringComparison.OrdinalIgnoreCase) < 0
-                                && nm.IndexOf("VSIntegration", StringComparison.OrdinalIgnoreCase) < 0 && nm.IndexOf("SqlTools", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            if (loaded.Contains(nm)) continue;
+                            if (!families.Any(p => nm.IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
                             try { System.Reflection.Assembly.LoadFrom(f); loaded.Add(nm); } catch { }
                         }
                     }
                     catch { }
                 }
+                // Exact name first (the assembly may just have been loaded).
+                foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) { try { var t = a.GetType(fullName); if (t != null) { LooseCache[fullName] = t; return t; } } catch { } }
+                // Then by simple name (moved namespace); prefer Microsoft types, public ones first.
                 var simple = fullName.Substring(fullName.LastIndexOf('.') + 1);
-                Type found = null;
+                Type found = null; int best = -1;
                 foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
                 {
                     Type[] types; try { types = a.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { types = e.Types.Where(x => x != null).ToArray(); } catch { continue; }
-                    foreach (var t in types) if (t.Name == simple && (found == null || t.IsPublic)) { found = t; if (t.IsPublic) break; }
-                    if (found != null && found.IsPublic) break;
+                    foreach (var t in types)
+                    {
+                        if (t.Name != simple) continue;
+                        int score = (t.IsPublic ? 1 : 0) + ((t.Namespace ?? "").StartsWith("Microsoft.", StringComparison.Ordinal) ? 2 : 0);
+                        if (score > best) { best = score; found = t; }
+                    }
                 }
-                LooseCache[fullName] = found;
+                if (found != null) LooseCache[fullName] = found; // do not cache misses: the assembly may load later
                 return found;
             }
         }
@@ -182,6 +191,7 @@ namespace McpSsms
         {
             return Ui.Run(() => { var w = System.Windows.Application.Current != null ? System.Windows.Application.Current.MainWindow : null; return w != null ? w.Title : Process.GetCurrentProcess().MainWindowTitle; });
         }
+        public static object Service(Type t) { return Global(t); }
         static object Global(Type t) { return Find("Microsoft.VisualStudio.Shell.Package").GetMethod("GetGlobalService", new[] { typeof(Type) }).Invoke(null, new object[] { t }); }
         static dynamic Dte() { return Global(Find("EnvDTE.DTE")); }
 

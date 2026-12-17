@@ -30,7 +30,7 @@ MCP client (LAN) ──HTTP /mcp, Bearer token──▶ BROKER (Python, tray ico
 | Code | `get_code`, `set_code`, `append_code` |
 | Execution | `execute`, `get_results`, `cancel_execute`, `get_connection`, `set_database` |
 | Plans and statistics | `estimated_plan`, `get_plan`, `get_client_statistics`, `get_execution_options`, `set_execution_options` (or `execute(include_plan, include_client_statistics)`) |
-| Registered servers | `list_registered_servers`, `new_tab(registered_server=...)` |
+| Registered servers | `list_registered_servers`, `new_tab(registered_server=...)`, `connect_object_explorer` |
 | Management | `help`, `get_settings`, `about`, `check_update` |
 
 The `help` tool returns a short usage guide for the AI agent (topics: workflow, execution, results, plans, registered_servers, files, safety, errors, instances).

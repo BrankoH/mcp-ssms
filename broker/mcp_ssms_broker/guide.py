@@ -34,6 +34,7 @@ TOPICS: dict[str, str] = {
     "registered_servers": (
         "list_registered_servers shows the user's SSMS Registered Servers (groups and names, never passwords).\n"
         "new_tab(registered_server='Group\\\\Name') opens a tab connected with the saved registration. Registrations with SQL login but no saved password are refused.\n"
+        "connect_object_explorer(registered_server='Group\\\\Name') connects Object Explorer to the same registration (same rules).\n"
         "Which servers you may use is limited by registeredServers.patterns. trust_server_certificate needs the user's config permission."
     ),
     "files": (
