@@ -57,6 +57,46 @@ def ssms_running() -> bool:
         return False
 
 
+def extension_status(base_dir) -> dict[str, Any]:
+    """Installed SSMS 22 extension vs. the version this broker expects, and whether a local package can install it."""
+    from . import EXPECTED_VSIX
+    from .about import _norm, installed_extensions
+    inst = [x for x in installed_extensions() if x["hive"].startswith("22.")]
+    installed = max((x["version"] for x in inst), key=_norm, default=None)
+    vsix = base_dir / "dist" / "SsmsMcp.vsix"
+    return {
+        "installed": installed, "expected": EXPECTED_VSIX,
+        "needsInstall": _norm(installed) != _norm(EXPECTED_VSIX),
+        "package": str(vsix) if vsix.is_file() else None,
+    }
+
+
+def install_extension(base_dir, close_ssms: bool, timeout: float = 300) -> tuple[bool, str]:
+    """Runs install\\Install-Vsix.ps1 with the local package (<base_dir>\\dist\\SsmsMcp.vsix). Output goes to logs\\extension-install.log.
+    Only on the user's request from the tray (never callable from MCP)."""
+    script = base_dir / "install" / "Install-Vsix.ps1"
+    vsix = base_dir / "dist" / "SsmsMcp.vsix"
+    if not script.is_file() or not vsix.is_file():
+        return False, f"{script if not script.is_file() else vsix} not found (installed by Install-Broker.ps1 from release 0.4.7 on)."
+    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Vsix", str(vsix)] + (["-CloseSsms"] if close_ssms else [])
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, creationflags=0x08000000)
+    except subprocess.TimeoutExpired:
+        return False, "The extension installation did not finish in time."
+    out = ((r.stdout or "") + (r.stderr or "")).strip()
+    try:
+        logp = base_dir / "logs" / "extension-install.log"
+        logp.parent.mkdir(parents=True, exist_ok=True)
+        logp.write_text(out + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    if r.returncode != 0:
+        last = [l for l in out.splitlines() if l.strip()]
+        return False, (last[-1] if last else "installation failed")[:300]
+    log.info("Extension installed from %s", vsix)
+    return True, ""
+
+
 def install(repo: str, base_dir, close_ssms: bool) -> str:
     """Starts install\\Update-McpSsms.ps1 in a separate one-time scheduled task (it survives the broker restart).
     Returns an empty string on success, otherwise an error text."""

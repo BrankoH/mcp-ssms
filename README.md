@@ -120,6 +120,8 @@ Set `"update": {"repo": "owner/repo"}`. The `check_update` tool and the tray ite
 
 Optionally set `"update": {"allowInstall": true}` to get an **Install update ...** item in the tray menu. It asks for confirmation, then starts `Update-McpSsms.ps1` in a separate one-time scheduled task (so it survives the broker restart): it closes SSMS gracefully (never kills it; unsaved tabs make SSMS ask you), replaces the broker and updates the extension. Progress is logged to `logs\update.log`. This is deliberately not available as an MCP tool, so an AI agent can never trigger an install. Needs a broker installed with 0.4.2 or later (the install scripts are copied next to the broker).
 
+If the installed SSMS extension differs from the version the broker expects (e.g. SSMS was running during an update), the tray menu shows **Install SSMS extension x.y.z ...**: it installs the extension package kept next to the broker (`dist\SsmsMcp.vsix`, copied by `Install-Broker.ps1` from 0.4.7 on), closing SSMS gracefully first if needed. Log: `logs\extension-install.log`. `install\Update-McpSsms.ps1` does the same when the broker is already up to date (also offline). The `get_version` tool shows the installed and expected versions.
+
 ## Development
 
 ```powershell

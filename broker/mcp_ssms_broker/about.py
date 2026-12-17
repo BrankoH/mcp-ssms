@@ -60,7 +60,11 @@ def versions(broker) -> dict[str, Any]:
         insts.append({"id": s["id"], "label": s.get("label"), "ssmsVersion": s["ssmsVersion"], "extVersion": s["extVersion"],
                       "extUpToDate": same_version(s["extVersion"], EXPECTED_VSIX)})
     inst_disk = installed_extensions()
+    from .config import BASE_DIR
+    pkg = BASE_DIR / "dist" / "SsmsMcp.vsix"
     return {
+        "extensionPackage": str(pkg) if pkg.is_file() else None,
+        "howToUpdateExtension": "The user closes SSMS and uses the tray menu 'Install SSMS extension ...' (shown when the installed extension differs from the expected one), or runs install\\Install-Vsix.ps1 / install\\Update-McpSsms.ps1.",
         "brokerVersion": __version__,
         "expectedExtensionVersion": EXPECTED_VSIX,
         "protocol": PROTOCOL,

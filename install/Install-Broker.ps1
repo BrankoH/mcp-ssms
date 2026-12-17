@@ -82,6 +82,9 @@ $runCmd = "$Target\.venv\Scripts\pythonw.exe"; $runArg = '-m mcp_ssms_broker'
 # --- copy the install scripts (the tray item 'Install update' runs Update-McpSsms.ps1 from here)
 New-Item -ItemType Directory -Force "$Target\install" | Out-Null
 Copy-Item "$here\*.ps1" "$Target\install" -Force
+# --- keep the extension package next to the broker (the tray item 'Install extension' and Update-McpSsms.ps1 use it)
+$vsixSrc = Join-Path (Split-Path -Parent $here) 'dist\SsmsMcp.vsix'
+if (Test-Path $vsixSrc) { New-Item -ItemType Directory -Force "$Target\dist" | Out-Null; Copy-Item $vsixSrc "$Target\dist\SsmsMcp.vsix" -Force }
 
 # --- token (stored only in .env)
 if (-not (Test-Path "$Target\.env")) {

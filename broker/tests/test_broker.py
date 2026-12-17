@@ -343,6 +343,25 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("installedExtension", d)
         a.transport.close()
 
+    def test_extension_status(self):
+        from unittest import mock
+        from mcp_ssms_broker import EXPECTED_VSIX, update
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            with mock.patch("mcp_ssms_broker.about.installed_extensions", return_value=[{"hive": "21.0_x", "version": EXPECTED_VSIX}, {"hive": "22.0_y", "version": "0.0.1"}]):
+                s = update.extension_status(base)
+                self.assertTrue(s["needsInstall"])
+                self.assertIsNone(s["package"])
+                ok, err = update.install_extension(base, False)
+                self.assertFalse(ok)
+                self.assertIn("not found", err)
+            (base / "dist").mkdir()
+            (base / "dist" / "SsmsMcp.vsix").write_bytes(b"x")
+            with mock.patch("mcp_ssms_broker.about.installed_extensions", return_value=[{"hive": "22.0_y", "version": EXPECTED_VSIX}]):
+                s = update.extension_status(base)
+                self.assertFalse(s["needsInstall"])
+                self.assertTrue(s["package"])
+
     def test_version_compare(self):
         from mcp_ssms_broker.about import same_version
         self.assertTrue(same_version("0.3.15.0", "0.3.15"))

@@ -39,6 +39,7 @@ class Tray:
         self.broker, self.loop, self.on_exit = broker, loop, on_exit
         self.icon = pystray.Icon("mcp-ssms", make_icon(0, broker.cfg.execute, False), "MCP SSMS broker", pystray.Menu(self._items))
         self._sig = None
+        self._ext_sig, self._ext_at = None, 0.0
         self._stop = threading.Event()
 
     # --- content
@@ -81,6 +82,13 @@ class Tray:
         yield M("Check for updates", lambda *_: threading.Thread(target=self._check_update, daemon=True).start())
         if self.broker.cfg.update_allow_install:
             yield M("Install update ...", lambda *_: threading.Thread(target=self._install_update, daemon=True).start())
+        try:
+            es = update_mod.extension_status(BASE_DIR)
+        except Exception:  # noqa: BLE001
+            es = {"needsInstall": False}
+        if es.get("needsInstall") and es.get("package"):
+            yield M(f"Install SSMS extension {es['expected']} (installed: {es.get('installed') or 'none'}) ...",
+                    lambda *_: threading.Thread(target=self._install_extension, daemon=True).start())
         yield M("About ...", lambda *_: threading.Thread(target=lambda: about_mod.show_dialog(about_mod.text(about_mod.about(self.broker))), daemon=True).start())
         yield M("Exit", lambda *_: self._exit())
 
@@ -136,6 +144,26 @@ class Tray:
             except Exception:  # noqa: BLE001
                 log.warning("install_update: %s", err)
 
+    def _install_extension(self) -> None:
+        es = update_mod.extension_status(BASE_DIR)
+        if not es.get("needsInstall") or not es.get("package"):
+            return
+        running = update_mod.ssms_running()
+        text = (f"Install the SSMS extension {es['expected']} (installed: {es.get('installed') or 'none'})?\n\n"
+                "The broker is not restarted; SSMS connects again when it starts.")
+        if running:
+            text += "\n\nSSMS is running and will be closed now (you will be asked to save unsaved tabs). Start it again afterwards."
+        if not update_mod.ask(text):
+            return
+        ok, err = update_mod.install_extension(BASE_DIR, running)
+        msg = (f"SSMS extension {es['expected']} installed. Start SSMS." if ok
+               else f"Extension installation failed: {err} (logs\\extension-install.log)")
+        try:
+            self.icon.notify(msg, "MCP SSMS broker")
+        except Exception:  # noqa: BLE001
+            log.warning("install_extension: %s", msg)
+        self._refresh(force=True)
+
     def _rotate_token(self) -> None:
         try:
             self.broker.tokens.rotate()
@@ -187,6 +215,14 @@ class Tray:
     def _refresh(self, force: bool = False) -> None:
         s = self.broker.snapshot()
         sig = (len(s["instances"]), s["execute"], s["http"].startswith("listening"), tuple((i["label"], i["activeDatabase"]) for i in s["instances"]), str(s["last"] and s["last"].get("ts")), s["configError"], len(s["rules"]))
+        if force or time.monotonic() - self._ext_at > 15:  # extension status (disk), at most every 15 s
+            self._ext_at = time.monotonic()
+            try:
+                es = update_mod.extension_status(BASE_DIR)
+                self._ext_sig = (es.get("installed"), bool(es.get("package")))
+            except Exception:  # noqa: BLE001
+                self._ext_sig = None
+        sig = sig + (self._ext_sig,)
         if force or sig != self._sig:
             self._sig = sig
             self.icon.icon = make_icon(len(s["instances"]), s["execute"], s["http"].startswith("listening"))
