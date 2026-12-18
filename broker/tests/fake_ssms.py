@@ -31,6 +31,7 @@ class FakeSsms(asyncio.Protocol):
         self.asked: list[str] = []
         self.log: list[tuple[str, dict]] = []
         self.welcome = asyncio.get_event_loop().create_future()
+        self.closed = asyncio.get_event_loop().create_future()
 
     @property
     def title(self) -> str:
@@ -40,6 +41,10 @@ class FakeSsms(asyncio.Protocol):
     def connection_made(self, transport):  # noqa: ANN001
         self.transport = transport
         self._send({"type": "hello", "protocol": 1, "pid": self.pid, "ssmsVersion": "22.3-fake", "extVersion": "0.0-fake", "title": self.title, "label": self.label, "key": self.key})
+
+    def connection_lost(self, exc):  # noqa: ANN001
+        if not self.closed.done():
+            self.closed.set_result(None)
 
     def _send(self, o: dict) -> None:
         self.transport.write((json.dumps(o) + "\n").encode())
@@ -234,9 +239,9 @@ async def _main() -> None:
     a = ap.parse_args()
     import getpass
     pipe = a.pipe or "\\\\.\\pipe\\mcp-ssms-" + getpass.getuser()
-    await connect(pipe, a.pid, label=a.label)
-    print(f"fake SSMS pid={a.pid} connected to {pipe}; Ctrl+C to exit")
-    await asyncio.Event().wait()
+    proto = await connect(pipe, a.pid, label=a.label)
+    print(f"fake SSMS pid={a.pid} connected to {pipe}; exits when the broker closes the pipe (or Ctrl+C)")
+    await proto.closed
 
 
 if __name__ == "__main__":

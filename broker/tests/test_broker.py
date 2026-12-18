@@ -69,7 +69,7 @@ class DestructiveTests(unittest.TestCase):
                   "GRANT SELECT ON t TO u", "EXEC sp_rename 'a','b'", "DBCC SHRINKDATABASE(x)", "DELETE FROM t WHERE a IN (SELECT 1) OR 1=1\nDELETE FROM u"]:
             r = check_destructive(q)
             if q.endswith("OR 1=1\nDELETE FROM u"):
-                self.assertFalse(r.ok, q)  # drugi DELETE nima WHERE
+                self.assertFalse(r.ok, q)  # the second DELETE has no WHERE
             else:
                 self.assertFalse(r.ok, f"{q!r} should have been rejected")
 
@@ -286,7 +286,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         err, text = await self.tool("set_execution_options", {"instance": "1111", "tab": "t2", "actual_plan": True})
         self.assertFalse(err, text)
         self.assertTrue(a.tabs["t2"]["plan"])
-        # zapiranje: umazan tab zahteva discard
+        # closing: a dirty tab requires discard
         a.tabs["t2"]["dirty"] = True
         err, text = await self.tool("close_tab", {"instance": "1111", "tab": "t2"})
         self.assertTrue(err)
@@ -434,7 +434,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_editor_guard(self):
         a = await fake_ssms.connect(self.pipe_path, 1111, label="")
         code = "DROP TABLE dbo.t"
-        # block (privzeto)
+        # block (default)
         self.write_cfg({"execute": "full"})
         for tool, args in [("set_code", {"tab": "t2", "code": code}), ("append_code", {"tab": "t2", "code": code}), ("new_tab", {"code": code})]:
             err, text = await self.tool(tool, {"instance": "1111", **args})
@@ -475,7 +475,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.write_cfg({"execute": "full", "safety": {"destructiveInEditor": "allow"}})
         err, text = await self.tool("append_code", {"instance": "1111", "tab": "t2", "code": "\nTRUNCATE TABLE t"})
         self.assertFalse(err, text)
-        # neveljavna vrednost se zavrne
+        # an invalid value is rejected
         self.write_cfg({"execute": "full", "safety": {"destructiveInEditor": "x"}})
         await asyncio.sleep(0.05)
         self.assertEqual(self.broker.cfg.destructive_in_editor, "allow")
@@ -491,16 +491,16 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         cmd = d / "fake_ssms_launcher.cmd"
         cmd.write_text(f'@echo off\r\ncd /d "{Path(__file__).resolve().parent.parent}"\r\n"{py}" -m tests.fake_ssms --pid 9090 --pipe "\\\\.\\pipe\\{self.pipe}"\r\n', encoding="ascii")
         self.write_cfg({"execute": "readonly", "ssms": {"path": str(cmd), "maxInstances": 2}})
-        err, text = await self.tool("start_ssms", {"server": "srv-x", "database": "db-x", "label": "Novo", "wait_seconds": 20})
+        err, text = await self.tool("start_ssms", {"server": "srv-x", "database": "db-x", "label": "New", "wait_seconds": 20})
         self.assertFalse(err, text)
         res = json.loads(text)
         self.assertTrue(res["started"])
         self.assertEqual(res["pid"], 9090)
-        self.assertEqual(res["label"], "Novo")
-        # neveljavni argumenti
+        self.assertEqual(res["label"], "New")
+        # invalid arguments
         err, text = await self.tool("start_ssms", {"server": "x; calc"})
         self.assertTrue(err)
-        # prepoved
+        # disabled
         self.write_cfg({"execute": "readonly", "ssms": {"path": str(cmd), "allowStart": False}})
         err, text = await self.tool("start_ssms", {})
         self.assertTrue(err)
@@ -509,9 +509,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(l["tool"] == "start_ssms" and l.get("decision") == "started" for l in lines))
         for i in list(self.broker.registry.instances.values()):
             i.conn.close()
-        await asyncio.sleep(0.3)
-        import subprocess
-        subprocess.run(["taskkill", "/F", "/FI", "WINDOWTITLE eq nonexistent"], capture_output=True)
+        await asyncio.sleep(0.3)  # the launched fake SSMS exits when its pipe is closed
 
     async def test_auth(self):
         async with httpx.AsyncClient() as c:
@@ -532,7 +530,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("instance", text)
         err, text = await self.tool("list_tabs", {"instance": "2222"})
         self.assertFalse(err, text)
-        # readonly: SELECT gre, DELETE ne
+        # readonly: SELECT passes, DELETE does not
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": "SELECT 1 AS a"})
         self.assertFalse(err, text)
         res = json.loads(text)
@@ -543,11 +541,11 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(err)
         self.assertIn("readonly", text)
         self.assertEqual(a.tabs["t2"]["code"], "SELECT 1 AS a", "rejected code must not be written to the tab")
-        # execute brez 'code' izvede trenutno vsebino taba (tudi preveri jo)
+        # execute without 'code' runs the tab's current content (and checks it)
         a.tabs["t1"]["code"] = "UPDATE t SET a=1"
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t1"})
         self.assertTrue(err)
-        # off prek config (samodejno ponovno branje)
+        # off via config (automatic reload)
         await asyncio.sleep(0.05)
         self.write_cfg({"execute": "off"})
         err, text = await self.tool("execute", {"instance": "1111", "tab": "t2", "code": "SELECT 1"})
@@ -571,7 +569,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.write_cfg({"execute": "full", "allowSetDatabase": False})
         err, text = await self.tool("set_database", {"instance": "1111", "tab": "t3", "database": "x"})
         self.assertTrue(err)
-        # odklop instance
+        # instance disconnect
         b.transport.close()
         await asyncio.sleep(0.3)
         self.assertEqual(sorted(self.broker.registry.instances), ["1111"])
